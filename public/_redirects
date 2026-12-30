@@ -1,0 +1,5 @@
+# Redirect www to apex (canonical domain)
+https://www.boredory.com/*  https://boredory.com/:splat  301
+
+# Redirect all pages.dev deployments to the production domain
+https://*.boredory.pages.dev/*  https://boredory.com/:splat  301
