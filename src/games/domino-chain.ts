@@ -2,10 +2,10 @@ import type { GameApi, GameModule } from './types';
 import { clamp, rand, TAU, roundRectPath, hexToRgba, seeded } from '../lib/math';
 import { Particles } from '../lib/particles';
 
-const START_COUNT = 20;
-const MAX_COUNT = 36;
 const ACCENT = '#ffd60a';
-const TRIGGER = 0.16;
+const TRIGGER = 0.19;
+const SLOTS = 26;
+const MIN_TO_PUSH = 5;
 
 const PIPS: [number, number][][] = [
   [],
@@ -17,252 +17,334 @@ const PIPS: [number, number][][] = [
   [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]],
 ];
 
-type Mode = 'idle' | 'running' | 'done' | 'resetting';
+type ShapeName = 'line' | 'wave' | 'circle' | 'heart' | 'triangle';
+const SHAPES: ShapeName[] = ['line', 'wave', 'circle', 'heart', 'triangle'];
+const SHAPE_LABEL: Record<ShapeName, string> = {
+  line: 'Line',
+  wave: 'Wave',
+  circle: 'Circle',
+  heart: 'Heart',
+  triangle: 'Triangle',
+};
+
+type Mode = 'build' | 'running' | 'done' | 'resetting';
+
+interface Slot {
+  u: number;
+  v: number;
+  /** screen space position (set in layout) */
+  x: number;
+  y: number;
+  /** tangent direction in screen space (unit) */
+  tx: number;
+  ty: number;
+}
 
 interface Domino {
-  cx: number;
-  targetX: number;
+  slot: number;
   angle: number;
   vel: number;
-  /** 0 upright, 1 falling, 2 down/resting */
+  /** 0 upright, 1 falling, 2 down */
   state: 0 | 1 | 2;
   a: number;
   b: number;
+  placed: boolean;
+}
+
+/** Generates normalised (u,v) points in [0,1] for a given shape. */
+function shapePoints(shape: ShapeName, n: number): { u: number; v: number }[] {
+  const pts: { u: number; v: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    switch (shape) {
+      case 'line':
+        pts.push({ u: 0.06 + t * 0.88, v: 0.5 });
+        break;
+      case 'wave':
+        pts.push({ u: 0.06 + t * 0.88, v: 0.5 + Math.sin(t * Math.PI * 3) * 0.3 });
+        break;
+      case 'circle': {
+        const a = t * Math.PI * 1.94 + Math.PI * 0.52;
+        pts.push({ u: 0.5 + Math.cos(a) * 0.38, v: 0.5 + Math.sin(a) * 0.4 });
+        break;
+      }
+      case 'heart': {
+        const a = t * Math.PI * 1.96 + 0.05;
+        const hx = 16 * Math.pow(Math.sin(a), 3);
+        const hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+        pts.push({ u: 0.5 + (hx / 34) * 0.9, v: 0.5 - hy / 34 });
+        break;
+      }
+      case 'triangle': {
+        // perimeter walk: bottom-left → bottom-right → apex → back
+        const side = t * 3;
+        if (side < 1) pts.push({ u: 0.12 + side * 0.76, v: 0.86 });
+        else if (side < 2) {
+          const k = side - 1;
+          pts.push({ u: 0.88 - k * 0.38, v: 0.86 - k * 0.62 });
+        } else {
+          const k = side - 2;
+          pts.push({ u: 0.5 - k * 0.38, v: 0.24 + k * 0.62 });
+        }
+        break;
+      }
+    }
+  }
+  return pts;
 }
 
 const game: GameModule = {
   mount(api: GameApi) {
-    const { ctx, pointer, audio } = api;
-    const particles = new Particles(220);
+    const { ctx, pointer, audio, storage } = api;
+    const particles = new Particles(240);
     const pipRnd = seeded(20261226);
 
     let layoutW = 0;
     let layoutH = 0;
     let base = 0;
-    let floorY = 0;
-    let x0 = 0;
-    let x1 = 0;
-    let spacing = 0;
+
+    // play field in screen space
+    let fieldX0 = 0;
+    let fieldX1 = 0;
+    let fieldY0 = 0;
+    let fieldY1 = 0;
     let domH = 60;
-    let domW = 24;
-    let restAngle = 0.55;
+    let domW = 20;
 
-    let chipX = 0;
-    let chipY = 0;
-    let chipW = 0;
-    let chipH = 0;
-    let chipFs = 13;
-
+    let shape: ShapeName = 'line';
+    let slots: Slot[] = [];
     let dominoes: Domino[] = [];
-    let mode: Mode = 'idle';
+    let mode: Mode = 'build';
+    let placedCount = 0;
     let fallen = 0;
     let resetTimer = 0;
     let pendingPush = false;
     let shake = 0;
+    let time = 0;
+    let best = storage.get<number>('domino-chain:best', 0);
+    let hoverSlot = -1;
 
+    // chips
+    let shapeChip = { x: 0, y: 0, w: 0, h: 0 };
+    let resetChip = { x: 0, y: 0, w: 0, h: 0 };
+    let pushChip = { x: 0, y: 0, w: 0, h: 0 };
+    let chipFs = 13;
     let chipDown = false;
-    let dragging = false;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let insertIdx = 0;
 
-    function makeDomino(): Domino {
-      return {
-        cx: x0,
-        targetX: x0,
-        angle: 0,
-        vel: 0,
-        state: 0,
-        a: Math.floor(pipRnd() * 7),
-        b: Math.floor(pipRnd() * 7),
-      };
+    function computeSlots() {
+      const pts = shapePoints(shape, SLOTS);
+      slots = pts.map((p) => ({
+        u: p.u,
+        v: p.v,
+        x: fieldX0 + p.u * (fieldX1 - fieldX0),
+        y: fieldY0 + p.v * (fieldY1 - fieldY0),
+        tx: 1,
+        ty: 0,
+      }));
+      // tangent from neighbours
+      for (let i = 0; i < slots.length; i++) {
+        const a = slots[Math.max(0, i - 1)];
+        const b = slots[Math.min(slots.length - 1, i + 1)];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy) || 1;
+        slots[i].tx = dx / d;
+        slots[i].ty = dy / d;
+      }
+      // domino geometry from average slot spacing
+      let sum = 0;
+      for (let i = 1; i < slots.length; i++) sum += Math.hypot(slots[i].x - slots[i - 1].x, slots[i].y - slots[i - 1].y);
+      const avg = sum / Math.max(1, slots.length - 1);
+      domH = clamp(avg * 1.75, 30, base * 0.3);
+      domW = clamp(domH * 0.3, 8, 34); // slim profile
     }
 
-    function geom() {
-      const n = dominoes.length;
-      spacing = (x1 - x0) / Math.max(1, n - 1);
-      domH = clamp(Math.min(spacing * 1.9, base * 0.46), 22, 160);
-      domW = clamp(Math.min(domH * 0.44, spacing * 0.9), 8, 70);
-      restAngle = Math.asin(clamp(spacing / domH, 0.2, 0.92));
-      for (let i = 0; i < n; i++) dominoes[i].targetX = x0 + i * spacing;
+    function resetAll(newShape: boolean) {
+      if (newShape) shape = SHAPES[(SHAPES.indexOf(shape) + 1) % SHAPES.length];
+      mode = 'build';
+      fallen = 0;
+      placedCount = 0;
+      pendingPush = false;
+      resetTimer = 0;
+      dominoes = Array.from({ length: SLOTS }, (_, i) => ({
+        slot: i,
+        angle: 0,
+        vel: 0,
+        state: 0 as const,
+        a: Math.floor(pipRnd() * 7),
+        b: Math.floor(pipRnd() * 7),
+        placed: false,
+      }));
+      computeSlots();
+      updateScore();
+      audio.play('drop', { pitch: 0.9, gain: 0.09 });
     }
 
     function layout(w: number, h: number) {
       layoutW = w;
       layoutH = h;
       base = Math.min(w, h);
-      floorY = Math.round(h * 0.72);
-      const pad = clamp(base * 0.045, 10, 24);
-      x0 = w * 0.17;
-      x1 = w * 0.86;
-      chipFs = clamp(base * 0.04, 11, 15);
-      chipW = chipFs * 4.6;
-      chipH = chipFs * 2.1;
-      chipX = w - pad - chipW;
-      chipY = pad;
-      if (dominoes.length === 0) {
-        for (let i = 0; i < START_COUNT; i++) dominoes.push(makeDomino());
-        mode = 'idle';
-        fallen = 0;
-      }
-      geom();
-      for (const d of dominoes) d.cx = d.targetX;
+      fieldX0 = w * 0.1;
+      fieldX1 = w * 0.9;
+      fieldY0 = h * 0.36;
+      fieldY1 = h * 0.84;
+      chipFs = clamp(base * 0.036, 10, 14);
+      const cw = chipFs * 5.2;
+      const ch = chipFs * 2.1;
+      const pad = clamp(base * 0.035, 8, 18);
+      shapeChip = { x: w - pad - cw, y: pad, w: cw, h: ch };
+      resetChip = { x: pad, y: pad, w: cw * 0.78, h: ch };
+      pushChip = { x: w / 2 - cw * 0.52, y: h - pad - ch * 1.25, w: cw * 1.04, h: ch * 1.25 };
+      computeSlots();
       updateScore();
     }
 
     function updateScore() {
-      api.setScore('Fallen', `${fallen} / ${dominoes.length}`);
-      api.setProgress(mode === 'running' ? fallen / Math.max(1, dominoes.length) : null);
+      api.setScore('Toppled', `${fallen} / ${placedCount}`, best ? best : undefined);
+      api.setProgress(mode === 'running' ? fallen / Math.max(1, placedCount || 1) : null);
+    }
+
+    function place(i: number) {
+      if (mode !== 'build') return;
+      const d = dominoes[i];
+      if (!d || d.placed) return;
+      d.placed = true;
+      placedCount++;
+      audio.play('pop', { pitch: 0.9 + (i / SLOTS) * 0.6, gain: 0.18 });
+      audio.play('tick', { pitch: 1.2 + rand(-0.1, 0.1), gain: 0.07 });
+      dust(slots[i].x, slots[i].y, 3);
+      updateScore();
     }
 
     function push() {
-      if (mode !== 'idle' || dominoes.length === 0) return;
+      if (mode !== 'build' || placedCount < MIN_TO_PUSH) return;
+      // find the first placed domino to start the chain
+      let start = -1;
+      for (let i = 0; i < dominoes.length; i++) {
+        if (dominoes[i].placed) {
+          start = i;
+          break;
+        }
+      }
+      if (start < 0) return;
       mode = 'running';
       fallen = 0;
       resetTimer = 0;
-      const first = dominoes[0];
-      first.state = 1;
-      first.vel = 3.2;
+      const d = dominoes[start];
+      d.state = 1;
+      d.vel = 3.4;
       audio.play('click', { pitch: 1.2, gain: 0.1 });
       audio.play('whoosh', { pitch: 1.5, gain: 0.05 });
       updateScore();
-    }
-
-    function reset(auto: boolean, thenPush = false) {
-      if (mode === 'resetting') {
-        pendingPush = pendingPush || thenPush;
-        return;
-      }
-      mode = 'resetting';
-      pendingPush = thenPush;
-      resetTimer = 0;
-      fallen = 0;
-      for (const d of dominoes) {
-        d.state = 0;
-        d.vel = 0;
-      }
-      updateScore();
-      if (!auto) audio.play('drop', { pitch: 0.85, gain: 0.1 });
     }
 
     function dust(x: number, y: number, count: number) {
       const n = api.reducedMotion ? Math.ceil(count / 2) : count;
       for (let i = 0; i < n; i++) {
         particles.spawn({
-          x: x + rand(-domW * 0.6, domW * 0.6),
-          y: y - rand(0, 4),
-          vx: rand(-base * 0.09, base * 0.11),
-          vy: rand(-base * 0.12, -base * 0.02),
-          max: rand(0.28, 0.55),
-          size: rand(1.6, 3.4),
+          x: x + rand(-domW * 0.5, domW * 0.5),
+          y: y - rand(0, 3),
+          vx: rand(-base * 0.07, base * 0.09),
+          vy: rand(-base * 0.1, -base * 0.02),
+          max: rand(0.28, 0.5),
+          size: rand(1.4, 3),
           color: i % 2 === 0 ? '#e8cf9a' : '#fff3d6',
-          gravity: base * 0.35,
+          gravity: base * 0.3,
           drag: 0.92,
           shape: 'circle',
         });
       }
     }
 
-    function clack(idx: number) {
-      const p = 0.6 + (idx / Math.max(1, dominoes.length)) * 0.8 + rand(-0.03, 0.03);
+    function clack(i: number) {
+      const p = 0.6 + (i / SLOTS) * 0.8 + rand(-0.03, 0.03);
       audio.play('tick', { pitch: 0.95 + p * 0.85, gain: 0.11 });
       audio.play('thud', { pitch: 1.35 + p * 0.7, gain: 0.055 });
       audio.tone(150 + p * 260, 0.05, { type: 'triangle', gain: 0.045, slideTo: 105 + p * 170 });
-      const d = dominoes[idx];
-      if (d) dust(d.cx, floorY, api.reducedMotion ? 1 : 3);
+      const s = slots[i];
+      if (s) dust(s.x, s.y, api.reducedMotion ? 1 : 3);
       shake = Math.min(3.2, shake + 0.55 + p * 0.35);
     }
 
-    function lastClack(idx: number) {
+    function lastClack(i: number) {
       audio.play('thud', { pitch: 1.05, gain: 0.2 });
       audio.play('tick', { pitch: 0.75, gain: 0.11 });
-      const d = dominoes[idx];
-      if (d) dust(d.cx, floorY, api.reducedMotion ? 3 : 8);
+      const s = slots[i];
+      if (s) dust(s.x, s.y, api.reducedMotion ? 3 : 8);
       shake = Math.min(6, shake + 2.2);
     }
 
-    function addDomino(idx: number) {
-      if (dominoes.length >= MAX_COUNT) {
-        audio.play('click', { pitch: 0.7, gain: 0.08 });
-        return;
-      }
-      const d = makeDomino();
-      dominoes.splice(idx, 0, d);
-      geom();
-      d.cx = d.targetX;
-      d.state = 0;
-      d.angle = 0;
-      d.vel = 0;
-      audio.play('drop', { pitch: 0.9 + rand(0, 0.25), gain: 0.14 });
-      dust(d.cx, floorY, api.reducedMotion ? 2 : 5);
-      if (mode === 'running') {
-        // a tile dropped in front of the rolling wave gets nudged along with it
-        let active = false;
-        for (const dd of dominoes) if (dd.state !== 0) active = true;
-        if (active) {
-          for (let i = 0; i <= idx; i++) {
-            const dd = dominoes[i];
-            if (dd.state === 0) {
-              dd.state = 1;
-              dd.vel = 2.8;
-            }
-          }
-        }
-      }
-      if (mode === 'done') resetTimer = Math.min(resetTimer, 0.9);
-      updateScore();
+    function hitRect(x: number, y: number, r: { x: number; y: number; w: number; h: number }) {
+      return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     }
 
-    function hitChip(x: number, y: number) {
-      return x >= chipX && x <= chipX + chipW && y >= chipY && y <= chipY + chipH;
+    function nearestSlot(x: number, y: number) {
+      let best = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < slots.length; i++) {
+        if (dominoes[i]?.placed) continue;
+        const d = Math.hypot(slots[i].x - x, slots[i].y - y);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return bestD <= domH * 0.48 ? best : -1;
     }
+
+    let strokeLast = -1;
 
     pointer.onDown = (p) => {
       if (layoutW <= 0) return;
-      if (hitChip(p.x, p.y)) {
+      if (hitRect(p.x, p.y, shapeChip)) {
         chipDown = true;
-        dragging = false;
-        reset(false);
+        resetAll(true);
+        return;
+      }
+      if (hitRect(p.x, p.y, resetChip)) {
+        chipDown = true;
+        resetAll(false);
+        return;
+      }
+      if (hitRect(p.x, p.y, pushChip)) {
+        chipDown = true;
+        push();
         return;
       }
       chipDown = false;
-      dragging = false;
-      dragStartX = p.x;
-      dragStartY = p.y;
+      strokeLast = -1;
+      if (mode === 'build') {
+        const i = nearestSlot(p.x, p.y);
+        if (i >= 0) {
+          place(i);
+          strokeLast = i;
+        }
+      } else if (mode === 'done') {
+        resetAll(false);
+      }
     };
 
     pointer.onMove = (p) => {
       if (!p.down || chipDown || layoutW <= 0) return;
-      if (!dragging && Math.hypot(p.x - dragStartX, p.y - dragStartY) > Math.max(16, base * 0.04)) dragging = true;
-      if (dragging) {
-        const n = dominoes.length;
-        const raw = (p.x - x0) / Math.max(1, spacing);
-        insertIdx = Math.round(clamp(raw, 0, n));
+      hoverSlot = nearestSlot(p.x, p.y);
+      if (mode === 'build' && hoverSlot >= 0 && hoverSlot !== strokeLast) {
+        place(hoverSlot);
+        strokeLast = hoverSlot;
       }
     };
 
-    pointer.onUp = (p) => {
-      if (chipDown) {
-        chipDown = false;
-        return;
-      }
-      if (layoutW <= 0) return;
-      if (dragging) {
-        dragging = false;
-        // insert at the snapped slot nearest to the release point
-        const n = dominoes.length;
-        const raw = (p.x - x0) / Math.max(1, spacing);
-        addDomino(Math.round(clamp(raw, 0, n)));
-        return;
-      }
-      if (mode === 'idle') push();
-      else if (mode === 'done') reset(false, true);
-      else if (mode === 'resetting') pendingPush = true;
+    pointer.onUp = () => {
+      chipDown = false;
+      strokeLast = -1;
+    };
+
+    pointer.onHover = (x, y) => {
+      hoverSlot = mode === 'build' ? nearestSlot(x, y) : -1;
+      void y;
     };
 
     function update(dt: number) {
       shake = Math.max(0, shake - dt * 24);
-      for (const d of dominoes) d.cx += (d.targetX - d.cx) * Math.min(1, dt * 14);
 
       if (mode === 'resetting') {
         let maxA = 0;
@@ -273,69 +355,71 @@ const game: GameModule = {
           if (d.angle > maxA) maxA = d.angle;
         }
         if (maxA === 0) {
-          mode = 'idle';
+          mode = 'build';
           if (pendingPush) {
             pendingPush = false;
             push();
-          } else {
-            audio.play('tick', { pitch: 0.8, gain: 0.05 });
           }
         }
         return;
       }
 
       if (mode === 'running') {
-        const n = dominoes.length;
-        // fill any gaps left by dominoes inserted while the wave is rolling
-        let knocked = false;
-        for (let i = 0; i < n; i++) {
-          const cur = dominoes[i];
-          if (cur.state === 0 && knocked) {
-            cur.state = 1;
-            cur.vel = 2.8;
-            clack(i);
+        let allRest = true;
+        for (let i = 0; i < dominoes.length; i++) {
+          const d = dominoes[i];
+          if (!d.placed) continue;
+          const lastPlaced = !dominoes.slice(i + 1).some((x) => x.placed);
+          if (d.state !== 1) {
+            if (d.state === 0 && lastPlaced) allRest = false;
             continue;
           }
-          if (cur.state !== 0 && cur.angle >= TRIGGER) knocked = true;
-        }
-        for (let i = 0; i < n; i++) {
-          const d = dominoes[i];
-          if (d.state !== 1) continue;
-          const last = i === n - 1;
-          const maxA = last ? Math.PI * 0.5 : restAngle;
+          allRest = false;
+          const maxA = lastPlaced ? Math.PI * 0.5 : 0.62;
           d.vel = Math.min(11, d.vel + 34 * Math.sin(d.angle + 0.1) * dt);
           d.angle += d.vel * dt;
-          if (!last && d.angle >= TRIGGER && dominoes[i + 1].state === 0) {
-            const nx = dominoes[i + 1];
-            nx.state = 1;
-            nx.vel = 2.8;
-            clack(i + 1);
+          // knock the next placed neighbour once we've tipped past the trigger
+          if (!lastPlaced && d.angle >= TRIGGER) {
+            for (let j = i + 1; j < dominoes.length; j++) {
+              if (!dominoes[j].placed) break; // a gap stops the chain
+              if (dominoes[j].state === 0) {
+                dominoes[j].state = 1;
+                dominoes[j].vel = 2.8;
+                clack(j);
+              }
+              break;
+            }
           }
           if (d.angle >= maxA) {
             d.angle = maxA;
             d.vel = 0;
             d.state = 2;
             fallen++;
-            if (last) lastClack(i);
+            if (lastPlaced) lastClack(i);
             updateScore();
           }
         }
-        if (fallen >= n) {
+        if (allRest && fallen >= placedCount) {
           mode = 'done';
           resetTimer = 0;
           audio.play('chime', { pitch: 0.9, gain: 0.08 });
           api.setProgress(null);
+          if (fallen > best) {
+            best = fallen;
+            storage.set('domino-chain:best', best);
+            updateScore();
+          }
         }
       } else if (mode === 'done') {
         resetTimer += dt;
-        if (resetTimer > 1.35) reset(true);
+        if (resetTimer > 2.2) resetAll(false);
       }
     }
 
-    function drawPips(n: number, ox: number, oy: number) {
-      const dx = domW * 0.17;
+    function drawPips(n: number, ox: number, oy: number, scale: number) {
+      const dx = domW * 0.2;
       const dy = domH * 0.085;
-      const r = Math.max(1.1, domW * 0.088);
+      const r = Math.max(1, domW * 0.1) * scale;
       ctx.fillStyle = '#2a2016';
       for (const [px, py] of PIPS[n]) {
         ctx.beginPath();
@@ -345,59 +429,77 @@ const game: GameModule = {
     }
 
     function drawDomino(d: Domino, dark: boolean) {
-      const hw = domW / 2;
-      const pivotX = d.cx + hw;
-      const reach = Math.sin(d.angle) * domH;
-      // contact shadow
-      ctx.fillStyle = dark ? 'rgba(0,0,0,0.34)' : 'rgba(95,55,20,0.2)';
+      const s = slots[d.slot];
+      if (!s) return;
+      const depth = s.v; // 0 far .. 1 near
+      const scale = 0.78 + depth * 0.32;
+      const h = domH * scale;
+      const w = domW * scale;
+      // lean direction follows the path tangent (screen x sign)
+      const dir = s.tx >= 0 ? 1 : -1;
+
+      // shadow on the floor
+      ctx.fillStyle = dark ? 'rgba(0,0,0,0.36)' : 'rgba(95,55,20,0.2)';
       ctx.beginPath();
-      ctx.ellipse(pivotX - hw + reach * 0.5, floorY + domW * 0.2 + 2, hw + reach * 0.5 + 2, domW * 0.22 + 1.5, 0, 0, TAU);
+      const reach = Math.sin(d.angle) * h;
+      ctx.ellipse(s.x + dir * reach * 0.55, s.y + w * 0.28, w * 0.7 + reach * 0.5, w * 0.34, 0, 0, TAU);
       ctx.fill();
 
       ctx.save();
-      ctx.translate(pivotX, floorY);
-      ctx.rotate(d.angle);
-      const rr = Math.min(domW * 0.22, 5);
-      roundRectPath(ctx, -domW, -domH, domW, domH, rr);
-      const bg = ctx.createLinearGradient(-domW, 0, 0, 0);
+      ctx.translate(s.x, s.y);
+      ctx.rotate(dir * d.angle);
+      ctx.scale(scale, scale);
+
+      const rr = Math.min(domW * 0.26, 5);
+      roundRectPath(ctx, -domW / 2, -domH, domW, domH, rr);
+      const bg = ctx.createLinearGradient(-domW / 2, 0, domW / 2, 0);
       bg.addColorStop(0, '#fffef8');
       bg.addColorStop(0.5, '#fbf1da');
       bg.addColorStop(1, '#e6cfa0');
       ctx.fillStyle = bg;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(95,62,20,0.42)';
-      ctx.lineWidth = Math.max(1, domW * 0.06);
+      ctx.strokeStyle = 'rgba(95,62,20,0.45)';
+      ctx.lineWidth = Math.max(0.9, domW * 0.075);
       ctx.stroke();
       // centre divider
       ctx.fillStyle = 'rgba(70,45,15,0.5)';
-      ctx.fillRect(-domW * 0.8, -domH * 0.5 - domW * 0.04, domW * 0.6, Math.max(1.2, domW * 0.08));
-      // pips
-      drawPips(d.a, -domW * 0.5, -domH * 0.75);
-      drawPips(d.b, -domW * 0.5, -domH * 0.25);
+      ctx.fillRect(-domW * 0.34, -domH * 0.5 - domW * 0.05, domW * 0.68, Math.max(1, domW * 0.1));
+      // pips (top and bottom halves)
+      drawPips(d.a, 0, -domH * 0.75, 1);
+      drawPips(d.b, 0, -domH * 0.25, 1);
       // edge highlight
       ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.fillRect(-domW * 0.86, -domH + domW * 0.26, Math.max(1, domW * 0.08), domH - domW * 0.52);
-      // warm accent tick at the top
+      ctx.fillRect(-domW * 0.4, -domH + domW * 0.3, Math.max(0.8, domW * 0.1), domH - domW * 0.6);
+      // accent tick
       ctx.fillStyle = hexToRgba(ACCENT, 0.9);
-      roundRectPath(ctx, -domW * 0.62, -domH + domW * 0.14, domW * 0.24, Math.max(2, domW * 0.12), 1);
+      roundRectPath(ctx, -domW * 0.3, -domH + domW * 0.16, domW * 0.6, Math.max(1.6, domW * 0.14), 1);
       ctx.fill();
       ctx.restore();
     }
 
-    function drawChip(pal: ReturnType<typeof api.palette>) {
-      const hover = hitChip(pointer.hoverX, pointer.hoverY);
+    function drawChip(r: { x: number; y: number; w: number; h: number }, label: string, pal: ReturnType<typeof api.palette>, hover: boolean, primary = false) {
       ctx.save();
-      roundRectPath(ctx, chipX, chipY, chipW, chipH, chipH / 2);
-      ctx.fillStyle = pal.dark ? (hover ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.1)') : hover ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.76)';
+      roundRectPath(ctx, r.x, r.y, r.w, r.h, r.h / 2);
+      if (primary) {
+        ctx.fillStyle = hexToRgba(ACCENT, hover ? 0.98 : 0.9);
+      } else {
+        ctx.fillStyle = pal.dark
+          ? hover
+            ? 'rgba(255,255,255,0.2)'
+            : 'rgba(255,255,255,0.1)'
+          : hover
+            ? 'rgba(255,255,255,0.98)'
+            : 'rgba(255,255,255,0.76)';
+      }
       ctx.fill();
       ctx.strokeStyle = pal.dark ? 'rgba(255,255,255,0.2)' : 'rgba(80,55,20,0.2)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.fillStyle = pal.text;
+      ctx.fillStyle = primary ? '#3a2a00' : pal.text;
       ctx.font = `700 ${chipFs}px ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Reset', chipX + chipW / 2, chipY + chipH / 2 + 1);
+      ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
       ctx.restore();
     }
 
@@ -421,129 +523,85 @@ const game: GameModule = {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      const glow = ctx.createRadialGradient(w * 0.5, floorY * 0.55, 0, w * 0.5, floorY * 0.55, Math.max(w, h) * 0.72);
+      const glow = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
       glow.addColorStop(0, dark ? 'rgba(255,200,90,0.15)' : 'rgba(255,255,255,0.9)');
       glow.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
 
-      const sh = api.reducedMotion ? 0 : shake;
-      ctx.save();
-      if (sh > 0.05) ctx.translate(rand(-sh, sh) * 0.55, rand(-sh, sh) * 0.55);
-
-      // wooden floor
-      const floorH = h - floorY;
-      const fg = ctx.createLinearGradient(0, floorY, 0, h);
+      // wooden table with a soft perspective sheen
+      const tableY = fieldY0 - base * 0.12;
+      const tg = ctx.createLinearGradient(0, tableY, 0, h);
       if (dark) {
-        fg.addColorStop(0, '#4d3621');
-        fg.addColorStop(0.3, '#3b2918');
-        fg.addColorStop(1, '#21160c');
+        tg.addColorStop(0, '#3b2918');
+        tg.addColorStop(0.4, '#2f2013');
+        tg.addColorStop(1, '#1c1208');
       } else {
-        fg.addColorStop(0, '#e6ba7e');
-        fg.addColorStop(0.3, '#d8a260');
-        fg.addColorStop(1, '#b77f43');
+        tg.addColorStop(0, '#e9c190');
+        tg.addColorStop(0.45, '#deb278');
+        tg.addColorStop(1, '#c9934f');
       }
-      ctx.fillStyle = fg;
-      ctx.fillRect(0, floorY, w, floorH);
-      const rows = 5;
-      const seamRnd = seeded(77);
-      ctx.strokeStyle = dark ? 'rgba(0,0,0,0.3)' : 'rgba(110,65,25,0.22)';
+      ctx.fillStyle = tg;
+      ctx.beginPath();
+      ctx.moveTo(0, tableY);
+      ctx.lineTo(w, tableY);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      // plank seams
+      ctx.strokeStyle = dark ? 'rgba(0,0,0,0.3)' : 'rgba(110,65,25,0.2)';
       ctx.lineWidth = 1;
-      for (let r = 1; r < rows; r++) {
-        const y = Math.round(floorY + (floorH * r) / rows) + 0.5;
+      for (let r = 1; r < 6; r++) {
+        const y = Math.round(tableY + ((h - tableY) * r) / 6) + 0.5;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
         ctx.stroke();
       }
-      for (let r = 0; r < rows; r++) {
-        const ya = floorY + (floorH * r) / rows;
-        const yb = floorY + (floorH * (r + 1)) / rows;
-        const step = clamp(base * 0.3, 90, 240);
-        const off = seamRnd() * step;
-        for (let x = -off; x < w; x += step) {
-          ctx.beginPath();
-          ctx.moveTo(Math.round(x) + 0.5, ya);
-          ctx.lineTo(Math.round(x) + 0.5, yb);
+
+      const sh = api.reducedMotion ? 0 : shake;
+      ctx.save();
+      if (sh > 0.05) ctx.translate(rand(-sh, sh) * 0.55, rand(-sh, sh) * 0.55);
+
+      // dashed guide path connecting the slots
+      if (mode === 'build') {
+        ctx.save();
+        ctx.setLineDash([6, 8]);
+        ctx.lineDashOffset = -t * 16;
+        ctx.strokeStyle = hexToRgba(ACCENT, 0.35);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = 0; i < slots.length; i++) {
+          if (i === 0) ctx.moveTo(slots[i].x, slots[i].y);
+          else ctx.lineTo(slots[i].x, slots[i].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // empty-slot markers
+        for (let i = 0; i < slots.length; i++) {
+          const d = dominoes[i];
+          if (d.placed) continue;
+          const s = slots[i];
+          const scale = 0.78 + s.v * 0.32;
+          const hot = i === hoverSlot;
+          ctx.save();
+          ctx.fillStyle = hot ? hexToRgba(ACCENT, 0.3) : dark ? 'rgba(255,255,255,0.08)' : 'rgba(120,80,30,0.1)';
+          ctx.strokeStyle = hot ? ACCENT : dark ? 'rgba(255,220,150,0.35)' : 'rgba(120,80,30,0.3)';
+          ctx.lineWidth = hot ? 2 : 1.2;
+          roundRectPath(ctx, s.x - (domW * scale) / 2, s.y - domH * scale, domW * scale, domH * scale, Math.min(domW * scale * 0.26, 5));
+          ctx.fill();
           ctx.stroke();
+          ctx.restore();
         }
       }
-      // baseboard highlight + shadow line
-      ctx.fillStyle = dark ? 'rgba(255,220,150,0.2)' : 'rgba(255,255,255,0.7)';
-      ctx.fillRect(0, floorY - 2, w, 3);
-      ctx.fillStyle = dark ? 'rgba(0,0,0,0.4)' : 'rgba(120,70,25,0.25)';
-      ctx.fillRect(0, floorY + 1, w, 3);
 
-      // fade of the wall to floor
-      const wallShadow = ctx.createLinearGradient(0, floorY - clamp(base * 0.12, 30, 70), 0, floorY);
-      wallShadow.addColorStop(0, 'rgba(0,0,0,0)');
-      wallShadow.addColorStop(1, dark ? 'rgba(0,0,0,0.28)' : 'rgba(140,90,30,0.14)');
-      ctx.fillStyle = wallShadow;
-      ctx.fillRect(0, floorY - clamp(base * 0.12, 30, 70), w, clamp(base * 0.12, 30, 70));
-
-      // ghost insertion preview while dragging
-      if (dragging) {
-        const n = dominoes.length;
-        const previewX = x0 + clamp(insertIdx, 0, n) * ((x1 - x0) / Math.max(1, n));
-        const gx = previewX - domW / 2;
-        ctx.save();
-        ctx.globalAlpha = 0.75;
-        roundRectPath(ctx, gx, floorY - domH, domW, domH, Math.min(domW * 0.22, 5));
-        ctx.fillStyle = hexToRgba(ACCENT, 0.28);
-        ctx.fill();
-        ctx.setLineDash([5, 4]);
-        ctx.lineDashOffset = -t * 18;
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = dark ? '#ffe873' : '#7a5200';
-        const fs = clamp(base * 0.05, 14, 24);
-        ctx.font = `800 ${fs}px ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('+', previewX, floorY - domH - fs * 0.8);
-        ctx.restore();
-      }
-
-      for (const d of dominoes) drawDomino(d, dark);
+      // dominoes: far to near
+      const order = [...dominoes].filter((d) => d.placed).sort((a, b) => slots[a.slot].v - slots[b.slot].v);
+      for (const d of order) drawDomino(d, dark);
       particles.draw(ctx);
       ctx.globalAlpha = 1;
-
-      // idle push cue above the first domino
-      if (mode === 'idle' && dominoes.length > 0) {
-        const d0 = dominoes[0];
-        const pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
-        const pw = clamp(base * 0.2, 76, 128);
-        const ph = clamp(base * 0.075, 28, 40);
-        const fs = clamp(base * 0.04, 11, 15);
-        let cx = d0.cx + domW / 2;
-        cx = clamp(cx, pw / 2 + 8, w - pw / 2 - 8);
-        const cy = floorY - domH - clamp(base * 0.085, 30, 52) - pulse * 4;
-        ctx.save();
-        roundRectPath(ctx, cx - pw / 2, cy - ph / 2, pw, ph, ph / 2);
-        ctx.fillStyle = dark ? hexToRgba(ACCENT, 0.18 + pulse * 0.1) : '#2b2116';
-        ctx.fill();
-        ctx.strokeStyle = hexToRgba(ACCENT, 0.45 + pulse * 0.35);
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        // play triangle
-        const tx = cx - pw * 0.28;
-        ctx.fillStyle = ACCENT;
-        ctx.beginPath();
-        ctx.moveTo(tx - fs * 0.32, cy - fs * 0.36);
-        ctx.lineTo(tx + fs * 0.4, cy);
-        ctx.lineTo(tx - fs * 0.32, cy + fs * 0.36);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = ACCENT;
-        ctx.font = `800 ${fs}px ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('PUSH', cx + pw * 0.09, cy + 1);
-        ctx.restore();
-      }
-
       ctx.restore();
 
       // soft vignette
@@ -553,25 +611,53 @@ const game: GameModule = {
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
 
-      drawChip(pal);
+      // HUD chips
+      const hx = pointer.hoverX;
+      const hy = pointer.hoverY;
+      drawChip(shapeChip, SHAPE_LABEL[shape], pal, hitRect(hx, hy, shapeChip));
+      drawChip(resetChip, 'Reset', pal, hitRect(hx, hy, resetChip));
+
+      // push button (bottom centre)
+      const canPush = mode === 'build' && placedCount >= MIN_TO_PUSH;
+      ctx.save();
+      ctx.globalAlpha = canPush ? 1 : 0.45;
+      drawChip(pushChip, mode === 'build' ? 'PUSH' : 'GOING…', pal, canPush && hitRect(hx, hy, pushChip), true);
+      ctx.restore();
+
+      // guidance line
+      ctx.fillStyle = dark ? 'rgba(255,235,180,0.72)' : 'rgba(120,80,30,0.75)';
+      ctx.font = `600 ${clamp(base * 0.036, 11, 15)}px ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (mode === 'build') {
+        const left = MIN_TO_PUSH - placedCount;
+        const msg = left > 0 ? `Tap the dashed slots to place dominoes — ${left} more to go` : 'Tap PUSH to knock them over';
+        ctx.fillText(msg, w / 2, pushChip.y - clamp(base * 0.045, 12, 20));
+      } else if (mode === 'done') {
+        ctx.fillText('Tap to build another shape', w / 2, pushChip.y - clamp(base * 0.045, 12, 20));
+      }
+      void time;
     }
 
+    resetAll(false);
+
     api.onFrame((dt, t) => {
+      time = t;
       const w = api.stage.width;
       const h = api.stage.height;
       if (w !== layoutW || h !== layoutH) layout(w, h);
       if (api.keys.consume('Space', 'Enter')) {
-        if (mode === 'idle') push();
-        else if (mode === 'done') reset(false, true);
-        else if (mode === 'resetting') pendingPush = true;
+        if (mode === 'build') push();
+        else if (mode === 'done') resetAll(false);
       }
-      if (api.keys.consume('KeyR')) reset(false);
+      if (api.keys.consume('KeyR')) resetAll(false);
+      if (api.keys.consume('KeyS')) resetAll(true);
       particles.update(dt);
       update(dt);
       draw(t);
     });
 
-    api.hint('Click anywhere to push the first domino — drag on the floor to add tiles');
+    api.hint('Pick a shape, tap slots to place your dominoes, then press PUSH');
     api.setProgress(null);
 
     return {
@@ -579,6 +665,7 @@ const game: GameModule = {
         pointer.onDown = undefined;
         pointer.onMove = undefined;
         pointer.onUp = undefined;
+        pointer.onHover = undefined;
         particles.clear();
       },
     };

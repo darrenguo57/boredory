@@ -2,12 +2,12 @@ import type { GameMeta } from '../types';
 
 const meta: GameMeta = {
   slug: 'ragdoll-throw',
-  title: 'Ragdoll Fling',
+  title: 'Boss Fling',
   category: 'physics',
   accent: '#ff9f0a',
   glyph: 'smile',
-  tagline: 'Grab the clumsy ragdoll, drag back and fling it wall to wall.',
-  description: 'Drag and fling a floppy ragdoll around a bouncy room, count the bonks and chase your best distance. Free browser physics game, no download, works on phone.',
+  tagline: 'Grab the grumpy boss, drag back and fling him around the office.',
+  description: 'Drag and fling a floppy office boss around a bouncy room, count the bonks and chase your best distance. Free browser physics game, no download.',
   controls: 'Drag the ragdoll and release to fling',
   mode: 'score',
   howTo: [

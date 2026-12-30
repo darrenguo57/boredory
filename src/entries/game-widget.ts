@@ -6,8 +6,14 @@
   const slug = document.body.getAttribute('data-game');
   if (!slug) return;
 
+  // The /api/* endpoints are Cloudflare Pages Functions, available only on the
+  // deployed site. Skip the widget during local dev/preview (and QA runs) so we
+  // don't spam 404s into the console.
+  const host = location.hostname;
+  const apiHosted = !(host === 'localhost' || host === '127.0.0.1' || host === '' || host.endsWith('.local'));
+  if (!apiHosted) return;
+
   const API = '/api/play';
-  const LB = '/api/leaderboard';
 
   // ---- Report play event once on page load ----
   fetch(API, {
@@ -67,40 +73,58 @@
   `;
   stageWrap.insertAdjacentElement('afterend', widget);
 
+  interface CommentItem {
+    name: string;
+    text: string;
+    ts: number;
+  }
+
   // ---- Load stats + comments ----
   fetch(`${API}?slug=${encodeURIComponent(slug)}`)
-    .then(r => r.json())
-    .then(data => {
-      document.getElementById('stat-plays').textContent = (data.plays || 0).toLocaleString();
+    .then((r) => r.json())
+    .then((data: { plays?: number; seconds?: number; comments?: CommentItem[] }) => {
+      const playsEl = document.getElementById('stat-plays');
+      if (playsEl) playsEl.textContent = String((data.plays || 0).toLocaleString());
       const mins = Math.round((data.seconds || 0) / 60);
-      document.getElementById('stat-time').textContent = mins > 0 ? mins : '0';
+      const timeEl = document.getElementById('stat-time');
+      if (timeEl) timeEl.textContent = String(mins > 0 ? mins : 0);
       renderComments(data.comments || []);
     })
     .catch(() => {
-      document.getElementById('comment-list').innerHTML = '<p class="muted">Comments unavailable (backend not configured yet).</p>';
+      const el = document.getElementById('comment-list');
+      if (el) el.innerHTML = '<p class="muted">Comments unavailable (backend not configured yet).</p>';
     });
 
-  function renderComments(list) {
+  function renderComments(list: CommentItem[]) {
     const el = document.getElementById('comment-list');
+    if (!el) return;
     if (!list.length) {
       el.innerHTML = '<p class="muted">No comments yet. Be the first!</p>';
       return;
     }
-    el.innerHTML = list.map(c => `
+    el.innerHTML = list
+      .map(
+        (c) => `
       <div class="comment">
         <div class="comment__head"><strong>${escapeHtml(c.name)}</strong> <span class="muted">${timeAgo(c.ts)}</span></div>
         <div class="comment__text">${escapeHtml(c.text)}</div>
       </div>
-    `).join('');
+    `,
+      )
+      .join('');
   }
 
   // ---- Submit comment ----
   document.getElementById('comment-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = document.getElementById('comment-name').value.trim() || 'Anon';
-    const text = document.getElementById('comment-text').value.trim();
+    const form = e.currentTarget as HTMLFormElement;
+    const nameInput = document.getElementById('comment-name') as HTMLInputElement | null;
+    const textInput = document.getElementById('comment-text') as HTMLTextAreaElement | null;
+    const btn = form.querySelector('button') as HTMLButtonElement | null;
+    if (!textInput || !btn) return;
+    const name = (nameInput?.value || '').trim() || 'Anon';
+    const text = textInput.value.trim();
     if (!text) return;
-    const btn = e.target.querySelector('button');
     btn.disabled = true;
     btn.textContent = 'Posting…';
     try {
@@ -110,9 +134,9 @@
         body: JSON.stringify({ action: 'comment', slug, name, text }),
       });
       if (r.ok) {
-        document.getElementById('comment-text').value = '';
-        const data = await fetch(`${API}?slug=${encodeURIComponent(slug)}`).then(x => x.json());
-        renderComments(data.comments || []);
+        textInput.value = '';
+        const data = await fetch(`${API}?slug=${encodeURIComponent(slug)}`).then((x) => x.json());
+        renderComments((data.comments || []) as CommentItem[]);
       } else {
         alert('Failed to post comment. Try again.');
       }
@@ -124,10 +148,13 @@
     }
   });
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  function escapeHtml(s: string) {
+    return String(s).replace(/[&<>"']/g, (m) => {
+      const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      return map[m] ?? m;
+    });
   }
-  function timeAgo(ts) {
+  function timeAgo(ts: number) {
     const s = Math.floor((Date.now() - ts) / 1000);
     if (s < 60) return 'just now';
     if (s < 3600) return `${Math.floor(s / 60)}m ago`;

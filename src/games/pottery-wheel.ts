@@ -22,12 +22,14 @@ const GOALS: Goal[] = [
   { name: 'Bottle', h: 0.96, b: 0.3 },
 ];
 
+/* Muted, earthen glazes — kiln-cellar tones rather than neon. */
 const GLAZES = [
-  { name: 'Cobalt', c: '#3d7bff', hi: '#cfe0ff', lo: '#17327f' },
-  { name: 'Jade', c: '#18b98a', hi: '#c9ffe9', lo: '#0a5a43' },
-  { name: 'Rose', c: '#f2507b', hi: '#ffd3df', lo: '#7c1a38' },
-  { name: 'Amber', c: '#f5a11f', hi: '#ffe9bd', lo: '#7d4a08' },
-  { name: 'Lilac', c: '#9d6bf5', hi: '#e6d8ff', lo: '#45227f' },
+  { name: 'Celadon', c: '#8fb3a1', hi: '#e6f1ea', lo: '#4c6a5c' },
+  { name: 'Terracotta', c: '#b9734f', hi: '#f2d6c0', lo: '#6b3e29' },
+  { name: 'Cream', c: '#e2d3bb', hi: '#fffaf0', lo: '#9b8b73' },
+  { name: 'Indigo', c: '#5c6b8a', hi: '#d5dcec', lo: '#2c364a' },
+  { name: 'Dusty Rose', c: '#c39696', hi: '#f7e4e4', lo: '#7a5656' },
+  { name: 'Moss', c: '#7f8a5c', hi: '#e4e8cf', lo: '#474f31' },
 ];
 
 const bulgeShape = (t: number) => Math.sin(Math.PI * Math.pow(clamp(t, 0, 1), 0.85));

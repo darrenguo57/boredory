@@ -9,6 +9,58 @@ type PathSink = {
   closePath(): void;
 };
 
+/** Scenery palettes — a new view appears every time a window is wiped clean. */
+const SCENERIES = [
+  {
+    name: 'Kyoto Autumn',
+    sky: ['#35276b', '#8a3c84', '#dd5f6a', '#ff9a52', '#ffd37a'],
+    sun: ['#fffbe9', '#ffe08a', '#ffb24d'],
+    glow: ['rgba(255,244,190,0.95)', 'rgba(255,200,110,0.5)', 'rgba(255,140,90,0.2)', 'rgba(255,120,80,0)'],
+    cloud: ['rgba(255,183,158,0.55)', 'rgba(255,208,165,0.5)', 'rgba(255,160,140,0.42)', 'rgba(214,116,160,0.45)'],
+    hills: ['#8d4478', '#6b3266', '#4a2356', '#2c1436', '#1d0c26'],
+    lake: ['#ffc469', '#f0805f', '#a24a7a', '#4b2a68'],
+    reflect: 'rgba(255, 236, 176, ',
+    fx: 'leaves' as const,
+    stars: 0,
+  },
+  {
+    name: 'Alpine Winter',
+    sky: ['#2b4d7e', '#5b88ba', '#a6c9e2', '#dcecf8', '#f6fcff'],
+    sun: ['#ffffff', '#eef7ff', '#c9e0f4'],
+    glow: ['rgba(255,255,255,0.9)', 'rgba(220,238,255,0.45)', 'rgba(190,220,250,0.18)', 'rgba(180,210,245,0)'],
+    cloud: ['rgba(255,255,255,0.62)', 'rgba(240,248,255,0.5)', 'rgba(226,240,255,0.42)', 'rgba(210,228,248,0.4)'],
+    hills: ['#9fb8d2', '#7b96b6', '#5a7392', '#3c5370', '#24374e'],
+    lake: ['#e2f0fa', '#bcd6ea', '#93b4cd', '#5e7f9c'],
+    reflect: 'rgba(255, 255, 255, ',
+    fx: 'snow' as const,
+    stars: 0,
+  },
+  {
+    name: 'Santorini Summer',
+    sky: ['#1f6fb2', '#49a0d8', '#86c8ec', '#c6e6f7', '#f6fbff'],
+    sun: ['#ffffff', '#fff5c8', '#ffd266'],
+    glow: ['rgba(255,252,224,0.95)', 'rgba(255,236,170,0.45)', 'rgba(255,224,140,0.18)', 'rgba(255,220,130,0)'],
+    cloud: ['rgba(255,255,255,0.7)', 'rgba(238,248,255,0.55)', 'rgba(226,242,255,0.45)', 'rgba(240,250,255,0.5)'],
+    hills: ['#6fa8b8', '#4f8ea3', '#3a7085', '#26505f', '#173845'],
+    lake: ['#a8e0f0', '#6cc3de', '#3f9bc0', '#1f6f95'],
+    reflect: 'rgba(255, 250, 214, ',
+    fx: 'gulls' as const,
+    stars: 0,
+  },
+  {
+    name: 'Iceland Aurora',
+    sky: ['#050a1e', '#0d1f3c', '#173e52', '#2b6a63', '#7fd1a0'],
+    sun: ['#f6fffa', '#dcf8ea', '#a8e6c6'],
+    glow: ['rgba(180,255,220,0.85)', 'rgba(120,230,190,0.35)', 'rgba(80,190,170,0.15)', 'rgba(60,160,150,0)'],
+    cloud: ['rgba(120,200,190,0.32)', 'rgba(90,170,170,0.26)', 'rgba(70,140,150,0.22)', 'rgba(120,200,190,0.2)'],
+    hills: ['#1d4a56', '#143540', '#0d212c', '#07141e', '#040c14'],
+    lake: ['#7fd1a0', '#3fa07e', '#1f6a5c', '#0e3a3a'],
+    reflect: 'rgba(190, 255, 224, ',
+    fx: 'aurora' as const,
+    stars: 1,
+  },
+];
+
 function rr(p: PathSink, x: number, y: number, w: number, h: number, r: number) {
   const k = Math.min(r, w / 2, h / 2);
   p.moveTo(x + k, y);
@@ -97,6 +149,8 @@ const game: GameModule = {
     let startedAt = 0;
     let elapsed = 0;
     let finished = false;
+    /** which outside view is currently showing — advances after each clean window */
+    let sceneryIdx = 0;
     let shineT = 0;
     let dragging = false;
     let toolX = 0;
@@ -363,10 +417,13 @@ const game: GameModule = {
       }
       api.setScore('Cleared', '100%', `${best.toFixed(1)}s`);
       api.setProgress(1);
+      // next panorama slides in behind the glass as soon as the wipe lands
+      sceneryIdx = (sceneryIdx + 1) % SCENERIES.length;
+      const nextName = SCENERIES[sceneryIdx % SCENERIES.length].name;
       api.hint(
         isBest
-          ? `Crystal clear in ${elapsed.toFixed(1)}s — new best! Hit Restart for a fresh window`
-          : `Crystal clear in ${elapsed.toFixed(1)}s — hit Restart for a fresh window`,
+          ? `Crystal clear in ${elapsed.toFixed(1)}s — new best! Next view: ${nextName}`
+          : `Crystal clear in ${elapsed.toFixed(1)}s — next view: ${nextName}`,
       );
     }
 
@@ -500,6 +557,7 @@ const game: GameModule = {
     }
 
     function drawLandscape(t: number) {
+      const sc = SCENERIES[sceneryIdx % SCENERIES.length];
       const horizon = gy + glassH * 0.62;
       const lakeY = gy + glassH * 0.74;
       const sunX = gx + glassW * 0.62;
@@ -508,20 +566,37 @@ const game: GameModule = {
 
       // sky
       const sky = ctx.createLinearGradient(0, gy, 0, horizon);
-      sky.addColorStop(0, '#35276b');
-      sky.addColorStop(0.26, '#8a3c84');
-      sky.addColorStop(0.5, '#dd5f6a');
-      sky.addColorStop(0.74, '#ff9a52');
-      sky.addColorStop(1, '#ffd37a');
+      sky.addColorStop(0, sc.sky[0]);
+      sky.addColorStop(0.26, sc.sky[1]);
+      sky.addColorStop(0.5, sc.sky[2]);
+      sky.addColorStop(0.74, sc.sky[3]);
+      sky.addColorStop(1, sc.sky[4]);
       ctx.fillStyle = sky;
       ctx.fillRect(gx, gy, glassW, horizon - gy);
 
+      // stars for night scenes
+      if (sc.stars) {
+        const srd = seeded(7001);
+        ctx.save();
+        for (let i = 0; i < 46; i++) {
+          const sx0 = gx + srd() * glassW;
+          const sy0 = gy + srd() * glassH * 0.4;
+          const tw = 0.4 + 0.6 * Math.abs(Math.sin(t * (0.6 + srd() * 1.6) + i));
+          ctx.globalAlpha = 0.25 + tw * 0.6;
+          ctx.fillStyle = '#eafff6';
+          ctx.beginPath();
+          ctx.arc(sx0, sy0, 0.8 + srd() * 1.4, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       // sun glow
       const glow = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 4.4);
-      glow.addColorStop(0, 'rgba(255, 244, 190, 0.95)');
-      glow.addColorStop(0.3, 'rgba(255, 200, 110, 0.5)');
-      glow.addColorStop(0.65, 'rgba(255, 140, 90, 0.2)');
-      glow.addColorStop(1, 'rgba(255, 120, 80, 0)');
+      glow.addColorStop(0, sc.glow[0]);
+      glow.addColorStop(0.3, sc.glow[1]);
+      glow.addColorStop(0.65, sc.glow[2]);
+      glow.addColorStop(1, sc.glow[3]);
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(sunX, sunY, sunR * 4.4, 0, TAU);
@@ -529,9 +604,9 @@ const game: GameModule = {
 
       // sun disc
       const sun = ctx.createRadialGradient(sunX - sunR * 0.3, sunY - sunR * 0.3, sunR * 0.1, sunX, sunY, sunR);
-      sun.addColorStop(0, '#fffbe9');
-      sun.addColorStop(0.55, '#ffe08a');
-      sun.addColorStop(1, '#ffb24d');
+      sun.addColorStop(0, sc.sun[0]);
+      sun.addColorStop(0.55, sc.sun[1]);
+      sun.addColorStop(1, sc.sun[2]);
       ctx.fillStyle = sun;
       ctx.beginPath();
       ctx.arc(sunX, sunY, sunR, 0, TAU);
@@ -540,11 +615,11 @@ const game: GameModule = {
       // soft cloud bands
       ctx.save();
       const clouds: [number, number, number, number, string][] = [
-        [0.24, 0.2, 0.3, 0.026, 'rgba(255, 183, 158, 0.55)'],
-        [0.72, 0.16, 0.24, 0.02, 'rgba(255, 208, 165, 0.5)'],
-        [0.5, 0.33, 0.34, 0.022, 'rgba(255, 160, 140, 0.42)'],
-        [0.16, 0.42, 0.26, 0.018, 'rgba(214, 116, 160, 0.45)'],
-        [0.84, 0.37, 0.22, 0.016, 'rgba(255, 190, 140, 0.45)'],
+        [0.24, 0.2, 0.3, 0.026, sc.cloud[0]],
+        [0.72, 0.16, 0.24, 0.02, sc.cloud[1]],
+        [0.5, 0.33, 0.34, 0.022, sc.cloud[2]],
+        [0.16, 0.42, 0.26, 0.018, sc.cloud[3]],
+        [0.84, 0.37, 0.22, 0.016, sc.cloud[1]],
       ];
       for (const [ux, uy, uw, uh, col] of clouds) {
         const drift = Math.sin(t * 0.12 + ux * 9) * glassW * 0.02;
@@ -577,15 +652,15 @@ const game: GameModule = {
       }
 
       // distant hills
-      drawHills(horizon + glassH * 0.01, glassH * 0.075, 1.1, 0.6, '#8d4478');
-      drawHills(horizon + glassH * 0.05, glassH * 0.06, 1.5, 2.4, '#6b3266');
+      drawHills(horizon + glassH * 0.01, glassH * 0.075, 1.1, 0.6, sc.hills[0]);
+      drawHills(horizon + glassH * 0.05, glassH * 0.06, 1.5, 2.4, sc.hills[1]);
 
       // lake
       const lake = ctx.createLinearGradient(0, lakeY, 0, gy + glassH);
-      lake.addColorStop(0, '#ffc469');
-      lake.addColorStop(0.3, '#f0805f');
-      lake.addColorStop(0.7, '#a24a7a');
-      lake.addColorStop(1, '#4b2a68');
+      lake.addColorStop(0, sc.lake[0]);
+      lake.addColorStop(0.3, sc.lake[1]);
+      lake.addColorStop(0.7, sc.lake[2]);
+      lake.addColorStop(1, sc.lake[3]);
       ctx.fillStyle = lake;
       ctx.fillRect(gx, lakeY, glassW, gy + glassH - lakeY);
 
@@ -599,17 +674,84 @@ const game: GameModule = {
         const yy = lakeY + ((i + 0.5) / bands) * (gy + glassH - lakeY);
         const wgt = 0.35 + (i / bands) * 0.65;
         const ww = sunR * (0.55 + wgt * 1.3) * (0.75 + 0.25 * Math.sin(t * 1.8 + i * 1.3));
-        ctx.fillStyle = `rgba(255, 236, 176, ${0.5 - i * 0.032})`;
+        ctx.fillStyle = `${sc.reflect}${(0.5 - i * 0.032).toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(sunX + Math.sin(t * 1.1 + i * 0.9) * sunR * 0.16, yy, ww, Math.max(1.5, glassH * 0.008), 0, 0, TAU);
         ctx.fill();
       }
       ctx.restore();
 
+      // ---- scenery-specific weather ----
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(gx, gy, glassW, glassH);
+      ctx.clip();
+      if (sc.fx === 'snow') {
+        const rnd = seeded(881);
+        for (let i = 0; i < 70; i++) {
+          const bx = gx + rnd() * glassW + Math.sin(t * 0.6 + i) * 8;
+          const by = gy + ((rnd() * glassH + t * (14 + rnd() * 26)) % glassH);
+          ctx.fillStyle = `rgba(255,255,255,${0.45 + rnd() * 0.4})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, 0.9 + rnd() * 1.8, 0, TAU);
+          ctx.fill();
+        }
+      } else if (sc.fx === 'leaves') {
+        const rnd = seeded(882);
+        for (let i = 0; i < 16; i++) {
+          const bx = gx + ((rnd() * glassW + t * (18 + rnd() * 26)) % glassW);
+          const by = gy + ((rnd() * glassH + t * (22 + rnd() * 30)) % glassH);
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(t * (0.6 + rnd()) + i);
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(255,140,70,0.85)' : i % 3 === 1 ? 'rgba(228,72,60,0.8)' : 'rgba(255,196,90,0.8)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 5 + rnd() * 3, 2.2 + rnd(), 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (sc.fx === 'aurora') {
+        ctx.globalCompositeOperation = 'lighter';
+        for (let band = 0; band < 4; band++) {
+          const yBase = gy + glassH * (0.12 + band * 0.07);
+          const grad = ctx.createLinearGradient(gx, yBase, gx, yBase + glassH * 0.34);
+          grad.addColorStop(0, 'rgba(120,255,200,0)');
+          grad.addColorStop(0.4, `rgba(${band % 2 ? '140,220,255' : '130,255,190'},0.22)`);
+          grad.addColorStop(1, 'rgba(80,200,180,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(gx, yBase);
+          for (let x = 0; x <= glassW; x += glassW / 24) {
+            ctx.lineTo(gx + x, yBase + Math.sin(x / glassW * 6 + t * 0.5 + band) * glassH * 0.045);
+          }
+          ctx.lineTo(gx + glassW, yBase + glassH * 0.34);
+          ctx.lineTo(gx, yBase + glassH * 0.34);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (sc.fx === 'gulls') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = Math.max(1, minD * 0.0035);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 5; i++) {
+          const bx = gx + ((i * 0.22 + (t * 0.05 + i * 0.13)) % 1) * glassW;
+          const by = gy + glassH * (0.22 + (i % 3) * 0.06) + Math.sin(t * 1.2 + i) * 6;
+          const s = minD * 0.016;
+          const fl = Math.sin(t * 4 + i) * s * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(bx - s, by - fl);
+          ctx.quadraticCurveTo(bx - s * 0.4, by - s * 0.3, bx, by);
+          ctx.quadraticCurveTo(bx + s * 0.4, by - s * 0.3, bx + s, by - fl);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
       // near hills framing the lake
-      drawHills(lakeY + glassH * 0.015, glassH * 0.05, 0.9, 4.1, '#4a2356');
-      drawHills(gy + glassH * 0.93, glassH * 0.075, 1.3, 1.2, '#2c1436');
-      drawHills(gy + glassH * 1.0, glassH * 0.06, 1.7, 3.3, '#1d0c26');
+      drawHills(lakeY + glassH * 0.015, glassH * 0.05, 0.9, 4.1, sc.hills[2]);
+      drawHills(gy + glassH * 0.93, glassH * 0.075, 1.3, 1.2, sc.hills[3]);
+      drawHills(gy + glassH * 1.0, glassH * 0.06, 1.7, 3.3, sc.hills[4]);
     }
 
     function drawWindow(t: number, dark: boolean) {

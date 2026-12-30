@@ -129,11 +129,12 @@ const game: GameModule = {
       platH = clamp(h * 0.032, 11, 19);
       platW = clamp(w * 0.21, 62, 150);
       grav = 2.4 * h;
-      jumpV = Math.sqrt(2 * grav * h * 0.19);
+      // jump apex ≈ 0.235h — comfortably clears the tallest platform gap
+      jumpV = Math.sqrt(2 * grav * h * 0.235);
       springV = jumpV * 1.62;
       moveSpeed = w * 0.46;
-      gapMin = h * 0.1;
-      gapMax = h * 0.148;
+      gapMin = h * 0.09;
+      gapMax = h * 0.132;
       unitM = h * 0.19;
     }
 
@@ -176,9 +177,9 @@ const game: GameModule = {
       let type: PlatType = 'normal';
       let pw = w;
       const roll = Math.random();
-      const pSpring = 0.085;
-      const pCrumble = lerp(0.09, 0.28, climb);
-      const pMoving = lerp(0.09, 0.24, climb);
+      const pSpring = lerp(0.08, 0.16, climb);
+      const pCrumble = lerp(0.08, 0.24, climb);
+      const pMoving = lerp(0.08, 0.2, climb);
       if (roll < pSpring) type = 'spring';
       else if (roll < pSpring + pCrumble) {
         type = 'crumble';
@@ -188,7 +189,8 @@ const game: GameModule = {
         pw = w * 0.96;
       }
       const prev = plats[plats.length - 1];
-      const reach = lw * 0.4;
+      // keep horizontal hops reachable — wider gaps at altitude left the player stranded
+      const reach = lw * 0.3;
       let x = prev ? prev.x + rand(-reach, reach) : lw / 2;
       x = clamp(x, pw / 2 + 6, lw - pw / 2 - 6);
       plats.push(makePlat(x, nextY, pw, type));

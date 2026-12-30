@@ -5,8 +5,13 @@ import { Particles } from '../lib/particles';
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 const MAX_LEAN = (65 * Math.PI) / 180; // fall past ~65 degrees
 
+/** World-space depth that maps to the horizon (px). */
+const VIEW = 3400;
+const PATTERN = 4600;
+
 interface Bldg {
-  x: number;
+  z: number;
+  side: number; // -1 left, +1 right
   w: number;
   h: number;
   c: number;
@@ -15,11 +20,9 @@ interface Bldg {
   cols: number;
 }
 
-interface Prop {
-  x: number;
-  kind: number; // 0 tree, 1 lamp, 2 bush
-  s: number;
-  hue: number;
+interface Lamp {
+  z: number;
+  side: number;
 }
 
 interface Streak {
@@ -32,45 +35,51 @@ interface Streak {
 const game: GameModule = {
   mount(api: GameApi) {
     const { ctx, pointer, keys, audio, storage } = api;
-    const parts = new Particles(220);
+    const parts = new Particles(240);
 
     /* ------------------------------ layout ------------------------------ */
     let lw = 0;
     let lh = 0;
-    let groundY = 380;
-    let horizonY = 300;
-    let curbY = 420;
-    let curbH = 10;
+    let vx = 200; // vanishing point x
+    let vy = 100; // horizon y
+    let bottomY = 400;
+    let roadHalfB = 180; // half width of the road at the bottom edge
     let charH = 160;
-    let charX = 340;
     let baseSpeed = 170;
     let pxPerMeter = 36;
     let meterR = 60;
-    let meterY = 180;
-
-    const TILE = 1600;
-    const PROP_TILE = 1150;
+    let meterY = 80;
 
     const buildings: Bldg[] = [];
-    const props: Prop[] = [];
+    const lamps: Lamp[] = [];
     const streaks: Streak[] = [];
     const clouds: { x: number; y: number; s: number; sp: number }[] = [];
     {
       const rnd = seeded(918273);
-      let x = 10;
-      while (x < TILE - 40) {
-        const w = 84 + rnd() * 110;
-        const h = 0.15 + rnd() * 0.22;
-        buildings.push({ x, w, h, c: Math.floor(rnd() * 3), lit: rnd(), rows: 3 + Math.floor(rnd() * 4), cols: 2 + Math.floor(rnd() * 3) });
-        x += w + 14 + rnd() * 76;
+      let z = 0;
+      while (z < PATTERN) {
+        for (const side of [-1, 1]) {
+          if (rnd() < 0.72) {
+            buildings.push({
+              z: z + rnd() * 120,
+              side,
+              w: 220 + rnd() * 260,
+              h: 420 + rnd() * 720,
+              c: Math.floor(rnd() * 3),
+              lit: rnd(),
+              rows: 4 + Math.floor(rnd() * 5),
+              cols: 3 + Math.floor(rnd() * 3),
+            });
+          }
+        }
+        z += 260 + rnd() * 180;
       }
-      let px = 40;
-      while (px < PROP_TILE - 60) {
-        props.push({ x: px, kind: Math.floor(rnd() * 3), s: 0.82 + rnd() * 0.42, hue: rnd() });
-        px += 150 + rnd() * 190;
+      for (let zz = 180; zz < PATTERN; zz += 560) {
+        lamps.push({ z: zz, side: (zz / 560) % 2 < 1 ? -1 : 1 });
+        lamps.push({ z: zz + 280, side: (zz / 560) % 2 < 1 ? 1 : -1 });
       }
-      for (let i = 0; i < 9; i++) streaks.push({ y: 0.08 + rnd() * 0.56, len: 50 + rnd() * 130, off: rnd() * 1, sp: 0.7 + rnd() * 0.8 });
-      for (let i = 0; i < 4; i++) clouds.push({ x: rnd(), y: 0.06 + rnd() * 0.22, s: 0.7 + rnd() * 0.6, sp: 0.6 + rnd() * 0.6 });
+      for (let i = 0; i < 9; i++) streaks.push({ y: 0.08 + rnd() * 0.6, len: 50 + rnd() * 130, off: rnd(), sp: 0.7 + rnd() * 0.8 });
+      for (let i = 0; i < 4; i++) clouds.push({ x: rnd(), y: 0.05 + rnd() * 0.16, s: 0.7 + rnd() * 0.6, sp: 0.6 + rnd() * 0.6 });
     }
 
     /* ------------------------------- state ------------------------------- */
@@ -79,7 +88,7 @@ const game: GameModule = {
     let best = storage.get<number>('drunk-walk:best', 0);
     let newBest = false;
     let score = 0;
-    let theta = 0; // lean angle, + = forward (right)
+    let theta = 0; // lean angle, + = forward/right
     let omega = 0;
     let walked = 0;
     let runT = 0;
@@ -100,16 +109,15 @@ const game: GameModule = {
     function computeLayout(w: number, h: number) {
       lw = w;
       lh = h;
-      charH = clamp(h * 0.335, 84, 300);
-      groundY = h * 0.8;
-      curbY = groundY + charH * 0.1;
-      curbH = clamp(charH * 0.06, 5, 15);
-      horizonY = groundY - charH * 0.34;
-      charX = w * 0.36;
+      vy = h * 0.3;
+      vx = w * 0.5;
+      bottomY = h * 1.04;
+      roadHalfB = w * 0.52;
+      charH = clamp(h * 0.33, 88, 300);
       baseSpeed = h * 0.36;
       pxPerMeter = Math.max(8, h * 0.075);
-      meterR = Math.max(30, charH * 0.4);
-      meterY = groundY - charH * 1.24;
+      meterR = Math.max(28, Math.min(charH * 0.4, w * 0.11));
+      meterY = vy * 0.42 + meterR * 0.4;
     }
 
     function startRun() {
@@ -143,7 +151,7 @@ const game: GameModule = {
       if (!api.reducedMotion) shake = 1;
       audio.play('thud', { pitch: 0.85, gain: 0.32 });
       audio.play('error', { pitch: 0.7, gain: 0.1 });
-      parts.burst(charX + diedDir * charH * 0.24, groundY, {
+      parts.burst(vx + diedDir * charH * 0.24, lh * 0.86, {
         count: api.reducedMotion ? 8 : 20,
         colors: ['rgba(255,255,255,0.8)', 'rgba(214,200,255,0.7)', 'rgba(160,150,200,0.6)'],
         speed: charH * 2.2,
@@ -186,39 +194,48 @@ const game: GameModule = {
     };
 
     /* ------------------------------ drawing ------------------------------ */
-    function fillBands(w: number, h: number) {
-      // sky
-      const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
-      sky.addColorStop(0, '#6aa9f2');
-      sky.addColorStop(0.55, '#b9c6ff');
-      sky.addColorStop(1, '#ffd9c2');
+
+    /** depth factor for an object `dist` world px ahead: 1 = at the camera, 0 = horizon */
+    function depthAt(dist: number) {
+      return clamp(1 - dist / VIEW, 0, 1);
+    }
+    function screenY(d: number) {
+      return vy + (bottomY - vy) * d;
+    }
+
+    function drawSky(w: number, h: number) {
+      const sky = ctx.createLinearGradient(0, 0, 0, vy + 4);
+      sky.addColorStop(0, '#153a72');
+      sky.addColorStop(0.45, '#3f6fb5');
+      sky.addColorStop(0.78, '#8d6fc0');
+      sky.addColorStop(1, '#f0a58a');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
-      // sun
-      const sx = w * 0.8;
-      const sy = h * 0.15;
-      const sr = Math.max(16, Math.min(w, h) * 0.075);
-      const glow = ctx.createRadialGradient(sx, sy, sr * 0.3, sx, sy, sr * 4.2);
-      glow.addColorStop(0, 'rgba(255,236,170,0.8)');
-      glow.addColorStop(0.45, 'rgba(255,210,150,0.25)');
-      glow.addColorStop(1, 'rgba(255,210,150,0)');
+      // sun low on the horizon
+      const sx = w * 0.72;
+      const sy = vy * 0.92;
+      const sr = Math.max(14, Math.min(w, h) * 0.06);
+      const glow = ctx.createRadialGradient(sx, sy, sr * 0.2, sx, sy, sr * 5.5);
+      glow.addColorStop(0, 'rgba(255,232,168,0.85)');
+      glow.addColorStop(0.3, 'rgba(255,186,128,0.35)');
+      glow.addColorStop(1, 'rgba(255,168,120,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(sx, sy, sr * 4.2, 0, TAU);
+      ctx.arc(sx, sy, sr * 5.5, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = '#fff4c9';
+      ctx.fillStyle = '#fff3cf';
       ctx.beginPath();
       ctx.arc(sx, sy, sr, 0, TAU);
       ctx.fill();
 
       // clouds
       for (const c of clouds) {
-        const span = w + 260;
-        const cx = ((c.x * span + time * 9 * c.sp + walked * 0.03) % span) - 130;
-        const cy = horizonY * c.y;
-        const s = c.s * Math.min(w, h) * 0.1;
-        ctx.fillStyle = 'rgba(255,255,255,0.82)';
+        const span = w + 300;
+        const cx = ((c.x * span + time * 8 * c.sp) % span) - 150;
+        const cy = vy * c.y * 1.5 + 16;
+        const s = c.s * Math.min(w, h) * 0.085;
+        ctx.fillStyle = 'rgba(255,238,236,0.42)';
         ctx.beginPath();
         ctx.arc(cx, cy, s * 0.6, 0, TAU);
         ctx.arc(cx + s * 0.62, cy - s * 0.2, s * 0.5, 0, TAU);
@@ -226,181 +243,200 @@ const game: GameModule = {
         ctx.arc(cx + s * 0.62, cy + s * 0.2, s * 0.64, 0, TAU);
         ctx.fill();
       }
+
+      // distant skyline silhouette
+      const rnd = seeded(4242);
+      ctx.fillStyle = 'rgba(46, 38, 86, 0.72)';
+      let bx = -20;
+      while (bx < w + 20) {
+        const bw = 14 + rnd() * 34;
+        const bh = 10 + rnd() * 46;
+        ctx.fillRect(bx, vy - bh, bw, bh + 3);
+        bx += bw + 3 + rnd() * 8;
+      }
+      // haze band at the horizon
+      const haze = ctx.createLinearGradient(0, vy - 26, 0, vy + 12);
+      haze.addColorStop(0, 'rgba(255, 190, 160, 0)');
+      haze.addColorStop(1, 'rgba(255, 200, 170, 0.5)');
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, vy - 26, w, 40);
+    }
+
+    function drawGround() {
+      // ground plane
+      const g = ctx.createLinearGradient(0, vy, 0, lh);
+      g.addColorStop(0, '#4a3f7a');
+      g.addColorStop(0.35, '#332b5c');
+      g.addColorStop(1, '#211a3f');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, vy, lw, lh - vy);
+
+      // road (perspective wedge to the vanishing point)
+      ctx.beginPath();
+      ctx.moveTo(vx, vy);
+      ctx.lineTo(vx - roadHalfB, bottomY);
+      ctx.lineTo(vx + roadHalfB, bottomY);
+      ctx.closePath();
+      const rg = ctx.createLinearGradient(0, vy, 0, lh);
+      rg.addColorStop(0, '#3b3466');
+      rg.addColorStop(0.45, '#292347');
+      rg.addColorStop(1, '#161230');
+      ctx.fillStyle = rg;
+      ctx.fill();
+
+      // sidewalks on both sides
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(vx, vy);
+        ctx.lineTo(vx + side * roadHalfB, bottomY);
+        ctx.lineTo(vx + side * roadHalfB * 1.36, bottomY);
+        ctx.closePath();
+        const sg = ctx.createLinearGradient(0, vy, 0, lh);
+        sg.addColorStop(0, '#514683');
+        sg.addColorStop(1, '#2d2654');
+        ctx.fillStyle = sg;
+        ctx.fill();
+        // curb highlight
+        ctx.strokeStyle = 'rgba(214,196,255,0.55)';
+        ctx.lineWidth = Math.max(1.2, lh * 0.0022);
+        ctx.beginPath();
+        ctx.moveTo(vx, vy);
+        ctx.lineTo(vx + side * roadHalfB, bottomY);
+        ctx.stroke();
+      }
+
+      // cross seams (motion cue)
+      const seamGap = 300;
+      const first = Math.ceil(walked / seamGap) * seamGap;
+      for (let s = 0; s < 9; s++) {
+        const dist = first + s * seamGap - walked;
+        const d = depthAt(dist);
+        if (d <= 0.02) continue;
+        const y = screenY(d);
+        const half = roadHalfB * d;
+        ctx.strokeStyle = `rgba(190,170,255,${0.05 + d * 0.16})`;
+        ctx.lineWidth = Math.max(0.8, 1.4 * d);
+        ctx.beginPath();
+        ctx.moveTo(vx - half, y);
+        ctx.lineTo(vx + half, y);
+        ctx.stroke();
+      }
+
+      // lane dashes
+      const dashGap = 240;
+      const dashLen = 96;
+      const firstDash = Math.ceil(walked / dashGap) * dashGap;
+      for (let i = 0; i < 12; i++) {
+        const dist = firstDash + i * dashGap - walked;
+        const dNear = depthAt(dist);
+        const dFar = depthAt(dist + dashLen);
+        if (dNear <= 0.02) continue;
+        const y0 = screenY(dNear);
+        const y1 = screenY(dFar);
+        const wNear = Math.max(1, 7 * dNear);
+        const wFar = Math.max(0.6, 7 * Math.max(dFar, 0.001));
+        ctx.fillStyle = `rgba(255,224,130,${0.25 + dNear * 0.55})`;
+        ctx.beginPath();
+        ctx.moveTo(vx - wFar, y1);
+        ctx.lineTo(vx + wFar, y1);
+        ctx.lineTo(vx + wNear, y0);
+        ctx.lineTo(vx - wNear, y0);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     function drawBuildings() {
-      const mod = ((walked * 0.2) % TILE + TILE) % TILE;
       const cols = [
-        ['#8776e6', '#6a5cc4'],
-        ['#6f86e8', '#566bc9'],
-        ['#9a7de0', '#7a60c0'],
+        ['#8f7df0', '#4c3f9e'],
+        ['#5f7ce8', '#33489c'],
+        ['#a06fe0', '#57369c'],
       ];
-      const reps = Math.ceil(lw / TILE) + 1;
-      for (let rep = -1; rep <= reps; rep++) {
-        const ox = rep * TILE - mod;
-        for (const b of buildings) {
-          const bx = ox + b.x;
-          if (bx + b.w < -12 || bx > lw + 12) continue;
-          const bh = b.h * lh + charH * 0.2;
-          const by = horizonY - bh;
-          const g = ctx.createLinearGradient(0, by, 0, horizonY);
-          g.addColorStop(0, cols[b.c][0]);
-          g.addColorStop(1, cols[b.c][1]);
-          ctx.fillStyle = g;
-          roundRectPath(ctx, bx, by, b.w, bh + 8, Math.min(8, b.w * 0.12));
-          ctx.fill();
-          // roof cap
-          ctx.fillStyle = 'rgba(255,255,255,0.16)';
-          roundRectPath(ctx, bx + 4, by + 3, b.w - 8, Math.max(3, b.w * 0.045), 3);
-          ctx.fill();
-          // windows
-          const padX = b.w * 0.14;
-          const cw = (b.w - padX * 2) / b.cols;
-          const chh = (bh - padX) / b.rows;
-          const ww = cw * 0.56;
-          const wh = Math.min(chh * 0.5, cw * 0.7);
+      // draw far ones first so near ones overlap correctly
+      const list: { b: Bldg; dist: number }[] = [];
+      for (const b of buildings) {
+        const dist = (((b.z - walked) % PATTERN) + PATTERN) % PATTERN;
+        if (dist > VIEW * 0.995) continue;
+        list.push({ b, dist });
+      }
+      list.sort((a, c) => c.dist - a.dist);
+      for (const { b, dist } of list) {
+        const d = depthAt(dist);
+        if (d <= 0.012) continue;
+        const gy = screenY(d);
+        const groundX = vx + b.side * (roadHalfB * 1.34) * d;
+        const bw = b.w * d * 0.9;
+        const bh = b.h * d * 0.52;
+        const bx = b.side < 0 ? groundX - bw : groundX;
+        const by = gy - bh;
+        if (bx > lw + 40 || bx + bw < -40) continue;
+
+        // facade
+        const g = ctx.createLinearGradient(bx, by, bx + bw * 0.4, by + bh);
+        g.addColorStop(0, cols[b.c][0]);
+        g.addColorStop(1, cols[b.c][1]);
+        ctx.fillStyle = g;
+        ctx.fillRect(bx, by, bw, bh);
+        // rim light (sun is on the right)
+        ctx.fillStyle = b.side < 0 ? 'rgba(255,190,150,0.16)' : 'rgba(255,214,170,0.3)';
+        ctx.fillRect(b.side < 0 ? bx + bw - bw * 0.1 : bx, by, bw * 0.1, bh);
+        // roof cap
+        ctx.fillStyle = 'rgba(255,255,255,0.18)';
+        ctx.fillRect(bx, by, bw, Math.max(1.5, bh * 0.03));
+
+        // windows
+        const padX = bw * 0.16;
+        const cellW = (bw - padX * 2) / b.cols;
+        const cellH = (bh - padX) / b.rows;
+        const ww = cellW * 0.56;
+        const wh = Math.min(cellH * 0.5, ww * 1.2);
+        if (ww > 0.8 && wh > 0.8) {
           for (let r = 0; r < b.rows; r++) {
             for (let c = 0; c < b.cols; c++) {
               const k = (r * 7 + c * 13 + Math.floor(b.lit * 100)) % 5;
               const lit = k < 3;
-              ctx.fillStyle = lit ? 'rgba(255,224,130,0.82)' : 'rgba(70,64,140,0.5)';
-              const wx = bx + padX + c * cw + (cw - ww) / 2;
-              const wy = by + padX * 0.6 + r * chh + chh * 0.26;
-              roundRectPath(ctx, wx, wy, ww, wh, Math.min(3, ww * 0.25));
-              ctx.fill();
+              ctx.fillStyle = lit
+                ? `rgba(255,224,130,${0.35 + d * 0.5})`
+                : `rgba(40,34,92,${0.35 + d * 0.25})`;
+              const wx = bx + padX + c * cellW + (cellW - ww) / 2;
+              const wy = by + padX * 0.6 + r * cellH + cellH * 0.26;
+              ctx.fillRect(wx, wy, ww, wh);
             }
           }
         }
       }
     }
 
-    function drawStreet() {
-      // sidewalk
-      const sw = ctx.createLinearGradient(0, horizonY, 0, curbY);
-      sw.addColorStop(0, '#b7aee0');
-      sw.addColorStop(1, '#d9d2f4');
-      ctx.fillStyle = sw;
-      ctx.fillRect(0, horizonY, lw, curbY - horizonY);
-
-      // sidewalk joints scrolling
-      const jointGap = Math.max(54, charH * 0.42);
-      const jOff = ((walked * 0.86) % jointGap + jointGap) % jointGap;
-      ctx.strokeStyle = 'rgba(110,98,170,0.35)';
-      ctx.lineWidth = Math.max(1.5, charH * 0.012);
-      for (let x = -jOff; x < lw + jointGap; x += jointGap) {
+    function drawLamps() {
+      for (const lp of lamps) {
+        const dist = (((lp.z - walked) % PATTERN) + PATTERN) % PATTERN;
+        if (dist > VIEW) continue;
+        const d = depthAt(dist);
+        if (d <= 0.03) continue;
+        const gy = screenY(d);
+        const x = vx + lp.side * roadHalfB * 1.16 * d;
+        const hgt = 300 * d;
+        ctx.strokeStyle = 'rgba(28,22,60,0.92)';
+        ctx.lineWidth = Math.max(1.2, 7 * d);
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(x, horizonY);
-        ctx.lineTo(x - charH * 0.12, curbY);
+        ctx.moveTo(x, gy);
+        ctx.lineTo(x, gy - hgt);
+        ctx.quadraticCurveTo(x, gy - hgt * 1.12, x + lp.side * -hgt * 0.13, gy - hgt * 1.12);
         ctx.stroke();
-      }
-      // horizon soft shadow
-      ctx.fillStyle = 'rgba(70,58,128,0.22)';
-      ctx.fillRect(0, horizonY, lw, Math.max(2, charH * 0.02));
-
-      // curb
-      const cg = ctx.createLinearGradient(0, curbY, 0, curbY + curbH);
-      cg.addColorStop(0, '#f2eefc');
-      cg.addColorStop(0.5, '#c9c0e8');
-      cg.addColorStop(1, '#8f85bf');
-      ctx.fillStyle = cg;
-      ctx.fillRect(0, curbY, lw, curbH);
-      // curb joints
-      const cGap = Math.max(80, charH * 0.62);
-      const cOff = ((walked * 0.95) % cGap + cGap) % cGap;
-      ctx.fillStyle = 'rgba(90,78,150,0.3)';
-      for (let x = -cOff; x < lw + cGap; x += cGap) {
-        ctx.fillRect(x, curbY, Math.max(2, charH * 0.016), curbH);
-      }
-
-      // road
-      const ry = curbY + curbH;
-      const rg = ctx.createLinearGradient(0, ry, 0, lh);
-      rg.addColorStop(0, '#4d4670');
-      rg.addColorStop(1, '#2a2545');
-      ctx.fillStyle = rg;
-      ctx.fillRect(0, ry, lw, lh - ry);
-
-      // lane dashes
-      const laneY = ry + (lh - ry) * 0.62;
-      const dashW = Math.max(34, lh * 0.075);
-      const dashGap = dashW * 1.8;
-      const dOff = ((walked * 1.08) % dashGap + dashGap) % dashGap;
-      ctx.fillStyle = 'rgba(255,224,130,0.78)';
-      const dashH = Math.max(4, lh * 0.014);
-      for (let x = -dOff; x < lw + dashGap; x += dashGap) {
-        roundRectPath(ctx, x, laneY, dashW, dashH, dashH / 2);
+        const lx = x + lp.side * -hgt * 0.15;
+        const ly = gy - hgt * 1.1;
+        const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, hgt * 0.55);
+        lg.addColorStop(0, 'rgba(255,232,160,0.75)');
+        lg.addColorStop(1, 'rgba(255,232,160,0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(lx, ly, hgt * 0.55, 0, TAU);
         ctx.fill();
-      }
-      // purple neon edge on the road
-      ctx.fillStyle = 'rgba(191,90,242,0.28)';
-      ctx.fillRect(0, ry, lw, Math.max(2, lh * 0.006));
-    }
-
-    function drawProps() {
-      const mod = ((walked * 0.82) % PROP_TILE + PROP_TILE) % PROP_TILE;
-      const baseY = horizonY + (groundY - horizonY) * 0.62;
-      const reps = Math.ceil(lw / PROP_TILE) + 1;
-      for (let rep = -1; rep <= reps; rep++) {
-        const ox = rep * PROP_TILE - mod;
-        for (const p of props) {
-          const x = ox + p.x;
-          if (x < -charH || x > lw + charH) continue;
-          const s = p.s * charH;
-          if (p.kind === 1) {
-            // lamp post
-            ctx.strokeStyle = '#4a4272';
-            ctx.lineWidth = Math.max(2.5, s * 0.045);
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(x, baseY);
-            ctx.lineTo(x, baseY - s * 0.82);
-            ctx.quadraticCurveTo(x, baseY - s * 0.94, x + s * 0.12, baseY - s * 0.94);
-            ctx.stroke();
-            const lx = x + s * 0.14;
-            const ly = baseY - s * 0.9;
-            const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, s * 0.34);
-            lg.addColorStop(0, 'rgba(255,238,170,0.8)');
-            lg.addColorStop(1, 'rgba(255,238,170,0)');
-            ctx.fillStyle = lg;
-            ctx.beginPath();
-            ctx.arc(lx, ly, s * 0.34, 0, TAU);
-            ctx.fill();
-            ctx.fillStyle = '#ffe9a3';
-            ctx.beginPath();
-            ctx.ellipse(lx, ly + s * 0.02, s * 0.07, s * 0.05, 0, 0, TAU);
-            ctx.fill();
-          } else {
-            // tree or bush
-            const th = p.kind === 0 ? s * 0.62 : s * 0.28;
-            if (p.kind === 0) {
-              ctx.strokeStyle = '#6b4a3a';
-              ctx.lineWidth = Math.max(3, s * 0.07);
-              ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.moveTo(x, baseY);
-              ctx.lineTo(x, baseY - th);
-              ctx.stroke();
-            }
-            const cy = baseY - th - s * 0.16;
-            const r = p.kind === 0 ? s * 0.3 : s * 0.2;
-            const g = ctx.createRadialGradient(x - r * 0.3, cy - r * 0.35, r * 0.15, x, cy, r * 1.15);
-            if (p.hue > 0.5) {
-              g.addColorStop(0, '#9ef0a8');
-              g.addColorStop(0.6, '#4fbf6c');
-              g.addColorStop(1, '#2c8a50');
-            } else {
-              g.addColorStop(0, '#ffd6a0');
-              g.addColorStop(0.6, '#f0a45c');
-              g.addColorStop(1, '#b86b32');
-            }
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(x, cy, r, 0, TAU);
-            ctx.arc(x - r * 0.6, cy + r * 0.3, r * 0.72, 0, TAU);
-            ctx.arc(x + r * 0.62, cy + r * 0.26, r * 0.68, 0, TAU);
-            ctx.fill();
-          }
-        }
+        ctx.fillStyle = '#fff2c4';
+        ctx.beginPath();
+        ctx.arc(lx, ly, Math.max(1, hgt * 0.055), 0, TAU);
+        ctx.fill();
       }
     }
 
@@ -415,9 +451,9 @@ const game: GameModule = {
         let x = (s.off * span + windDir * time * speed * s.sp) % span;
         if (x < 0) x += span;
         x -= 160;
-        const y = s.y * horizonY + Math.sin(time * 2 + s.off * 9) * 8;
+        const y = s.y * vy * 1.2 + Math.sin(time * 2 + s.off * 9) * 8;
         const len = s.len * (0.5 + amt * 0.9);
-        ctx.strokeStyle = `rgba(255,255,255,${0.16 + amt * 0.42})`;
+        ctx.strokeStyle = `rgba(255,255,255,${0.14 + amt * 0.4})`;
         ctx.lineWidth = Math.max(1.5, h * 0.004);
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -430,220 +466,179 @@ const game: GameModule = {
     function drawCharacter() {
       const H = charH;
       const dead = state === 'dead';
+      const groundY = lh * 0.845;
+      const cx = vx + clamp(theta, -1.2, 1.2) * lw * 0.16;
+      const leanRot = dead ? lerp(theta, diedDir * Math.PI * 0.45, clamp(deadT / 0.35, 0, 1)) : theta * 0.62;
+
       // ground shadow
       ctx.save();
-      ctx.fillStyle = 'rgba(30,20,60,0.3)';
+      ctx.fillStyle = 'rgba(10,6,28,0.42)';
       ctx.beginPath();
-      ctx.ellipse(charX, groundY + H * 0.03, H * 0.24, H * 0.055, 0, 0, TAU);
+      ctx.ellipse(cx, groundY + H * 0.012, H * 0.26, H * 0.06, 0, 0, TAU);
       ctx.fill();
       ctx.restore();
 
       ctx.save();
-      ctx.translate(charX, groundY);
-      ctx.rotate(theta);
+      ctx.translate(cx, groundY);
+      ctx.rotate(leanRot);
 
-      const stride = dead ? 0 : Math.sin(walkPhase) * H * 0.115;
-      const liftL = dead ? 0 : Math.max(0, Math.cos(walkPhase)) * H * 0.06;
-      const liftR = dead ? 0 : Math.max(0, -Math.cos(walkPhase)) * H * 0.06;
+      const stride = dead ? 0 : Math.sin(walkPhase) * H * 0.1;
+      const liftL = dead ? 0 : Math.max(0, Math.cos(walkPhase)) * H * 0.055;
+      const liftR = dead ? 0 : Math.max(0, -Math.cos(walkPhase)) * H * 0.055;
 
-      // legs
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#3a1d5e';
-      ctx.lineWidth = Math.max(5, H * 0.085);
-      ctx.beginPath();
-      ctx.moveTo(-H * 0.065, -H * 0.4);
-      ctx.lineTo(stride - H * 0.02, -liftR - H * 0.055);
-      ctx.moveTo(H * 0.065, -H * 0.4);
-      ctx.lineTo(-stride + H * 0.02, -liftL - H * 0.055);
-      ctx.stroke();
-      // shoes
-      ctx.fillStyle = '#231040';
+      /* ---- legs (back view): trouser legs + sneakers ---- */
       for (const s of [-1, 1]) {
-        const fx = s * stride * -1;
-        const fy = -(s > 0 ? liftL : liftR) - H * 0.04;
-        ctx.beginPath();
-        ctx.ellipse(fx, fy, H * 0.085, H * 0.045, 0, 0, TAU);
+        const footY = -(s < 0 ? liftL : liftR);
+        const footX = s * H * 0.085 + (s < 0 ? stride : -stride) * 0.5;
+        const g = ctx.createLinearGradient(-H * 0.1, -H * 0.44, H * 0.1, 0);
+        g.addColorStop(0, '#4a3f7a');
+        g.addColorStop(0.5, '#312a56');
+        g.addColorStop(1, '#201a3c');
+        ctx.fillStyle = g;
+        roundRectPath(ctx, footX - H * 0.062, -H * 0.44, H * 0.124, H * 0.42 - footY, H * 0.05);
+        ctx.fill();
+        // sneaker
+        ctx.fillStyle = '#f2f4fb';
+        roundRectPath(ctx, footX - H * 0.075, -H * 0.062 - footY, H * 0.15, H * 0.062, H * 0.03);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(90,80,140,0.5)';
+        roundRectPath(ctx, footX - H * 0.075, -H * 0.03 - footY, H * 0.15, H * 0.03, H * 0.02);
         ctx.fill();
       }
 
-      // arms (behind the torso edges)
-      const flail = clamp(omega * 0.24, -0.9, 0.9) + Math.sin(walkPhase * 0.5) * 0.12;
-      const armRaise = clamp(Math.abs(theta) / 0.7, 0, 1);
-      const handL = { x: -H * (0.42 + armRaise * 0.1), y: -H * 0.66 - flail * H * 0.16 - armRaise * H * 0.1 };
-      const handR = { x: H * (0.42 + armRaise * 0.1), y: -H * 0.66 + flail * H * 0.16 - armRaise * H * 0.1 };
-      ctx.strokeStyle = '#8a3fe0';
-      ctx.lineWidth = Math.max(5, H * 0.078);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-H * 0.155, -H * 0.66);
-      ctx.quadraticCurveTo(-H * 0.3, -H * 0.7 - flail * H * 0.05, handL.x, handL.y);
-      ctx.moveTo(H * 0.155, -H * 0.66);
-      ctx.quadraticCurveTo(H * 0.3, -H * 0.7 + flail * H * 0.05, handR.x, handR.y);
-      ctx.stroke();
-      // hands
-      ctx.fillStyle = '#ffd9bd';
-      for (const hd of [handL, handR]) {
+      /* ---- arms out for balance ---- */
+      const flail = clamp(omega * 0.22, -0.8, 0.8);
+      const armRaise = clamp(Math.abs(theta) / 0.72, 0, 1);
+      const armSpread = H * (0.3 + armRaise * 0.16);
+      const armDrop = H * (0.56 + armRaise * 0.06) - flail * H * 0.08;
+      for (const s of [-1, 1]) {
+        const hx = s * armSpread;
+        const hy = -armDrop + (s > 0 ? flail : -flail) * H * 0.12;
+        ctx.strokeStyle = '#9a5ef0';
+        ctx.lineWidth = Math.max(4, H * 0.068);
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(hd.x, hd.y, H * 0.052, 0, TAU);
+        ctx.moveTo(s * H * 0.15, -H * 0.64);
+        ctx.quadraticCurveTo(s * H * 0.3, -H * 0.66 + armRaise * H * 0.04, hx, hy);
+        ctx.stroke();
+        // sleeve cuff + hand
+        ctx.fillStyle = '#ffd7b8';
+        ctx.beginPath();
+        ctx.arc(hx, hy, H * 0.048, 0, TAU);
         ctx.fill();
       }
 
-      // torso (hoodie)
-      const tg = ctx.createLinearGradient(-H * 0.18, -H * 0.8, H * 0.18, -H * 0.34);
-      tg.addColorStop(0, '#e0b3ff');
-      tg.addColorStop(0.42, '#bf5af2');
-      tg.addColorStop(1, '#7a2fd0');
+      /* ---- torso: hoodie back ---- */
+      const tg = ctx.createLinearGradient(-H * 0.19, -H * 0.82, H * 0.19, -H * 0.32);
+      tg.addColorStop(0, '#e6bcff');
+      tg.addColorStop(0.4, '#b95cf2');
+      tg.addColorStop(1, '#6624b8');
       ctx.fillStyle = tg;
       ctx.beginPath();
-      ctx.ellipse(0, -H * 0.56, H * 0.18, H * 0.235, 0, 0, TAU);
+      ctx.ellipse(0, -H * 0.56, H * 0.19, H * 0.245, 0, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(58,20,104,0.5)';
-      ctx.lineWidth = Math.max(1.5, H * 0.016);
+      ctx.strokeStyle = 'rgba(38,12,74,0.5)';
+      ctx.lineWidth = Math.max(1.4, H * 0.015);
       ctx.stroke();
-      // belly pocket
-      ctx.strokeStyle = 'rgba(58,20,104,0.45)';
-      ctx.lineWidth = Math.max(1.5, H * 0.018);
+      // shoulder light (sun from the right)
+      ctx.fillStyle = 'rgba(255,220,190,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(H * 0.1, -H * 0.66, H * 0.07, H * 0.16, -0.25, 0, TAU);
+      ctx.fill();
+
+      /* ---- backpack ---- */
+      const bpY = -H * 0.62;
+      const bpH = H * 0.3;
+      const bpW = H * 0.25;
+      const bpg = ctx.createLinearGradient(-bpW / 2, bpY, bpW / 2, bpY + bpH);
+      bpg.addColorStop(0, '#ffb35c');
+      bpg.addColorStop(0.45, '#ee8a2e');
+      bpg.addColorStop(1, '#9b4f10');
+      ctx.fillStyle = bpg;
+      roundRectPath(ctx, -bpW / 2, bpY, bpW, bpH, H * 0.07);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(70,32,4,0.45)';
+      ctx.lineWidth = Math.max(1.2, H * 0.012);
+      ctx.stroke();
+      // flap + pocket
+      ctx.fillStyle = 'rgba(255,225,180,0.4)';
+      roundRectPath(ctx, -bpW / 2 + bpW * 0.08, bpY + bpH * 0.07, bpW * 0.84, bpH * 0.3, H * 0.04);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(70,32,4,0.4)';
+      roundRectPath(ctx, -bpW * 0.3, bpY + bpH * 0.5, bpW * 0.6, bpH * 0.36, H * 0.035);
+      ctx.stroke();
+      // straps
+      ctx.strokeStyle = '#c9731c';
+      ctx.lineWidth = Math.max(2.5, H * 0.03);
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(0, -H * 0.44, H * 0.1, Math.PI * 0.12, Math.PI * 0.88);
-      ctx.stroke();
-      // highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.24)';
-      ctx.beginPath();
-      ctx.ellipse(-H * 0.07, -H * 0.63, H * 0.05, H * 0.12, 0.25, 0, TAU);
-      ctx.fill();
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(s * bpW * 0.46, bpY + bpH * 0.1);
+        ctx.quadraticCurveTo(s * H * 0.17, -H * 0.78, s * H * 0.09, -H * 0.8);
+        ctx.stroke();
+      }
 
-      // hood collar
-      ctx.fillStyle = '#9a45e6';
-      ctx.beginPath();
-      ctx.ellipse(0, -H * 0.75, H * 0.125, H * 0.06, 0, 0, TAU);
+      /* ---- head (back view) ---- */
+      const hy = -H * 0.9;
+      const hr = H * 0.145;
+      // neck
+      ctx.fillStyle = '#e9b48f';
+      roundRectPath(ctx, -hr * 0.34, hy + hr * 0.5, hr * 0.68, hr * 0.6, hr * 0.24);
       ctx.fill();
-
-      // head
-      const hy = -H * 0.88;
-      const hr = H * 0.14;
-      const hg = ctx.createRadialGradient(hr * 0.3, hy - hr * 0.35, hr * 0.15, 0, hy, hr * 1.15);
-      hg.addColorStop(0, '#fff0e0');
-      hg.addColorStop(0.55, '#ffd4b0');
-      hg.addColorStop(1, '#eaa97e');
+      // hair
+      const hg = ctx.createRadialGradient(-hr * 0.3, hy - hr * 0.4, hr * 0.15, 0, hy, hr * 1.2);
+      hg.addColorStop(0, '#6a4a8e');
+      hg.addColorStop(0.55, '#3b2358');
+      hg.addColorStop(1, '#1f1133');
       ctx.fillStyle = hg;
       ctx.beginPath();
       ctx.arc(0, hy, hr, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(120,66,44,0.42)';
-      ctx.lineWidth = Math.max(1.4, H * 0.014);
-      ctx.stroke();
-
-      // hair swoop
-      ctx.fillStyle = '#3d2458';
+      // hair sheen
+      ctx.fillStyle = 'rgba(220,190,255,0.28)';
       ctx.beginPath();
-      ctx.arc(0, hy - hr * 0.12, hr * 0.98, Math.PI * 1.04, Math.PI * 1.96);
-      ctx.quadraticCurveTo(hr * 0.5, hy - hr * 0.72, hr * 0.1, hy - hr * 0.62);
-      ctx.quadraticCurveTo(-hr * 0.3, hy - hr * 0.5, -hr * 0.96, hy - hr * 0.12);
-      ctx.closePath();
+      ctx.ellipse(hr * 0.34, hy - hr * 0.42, hr * 0.34, hr * 0.18, -0.5, 0, TAU);
       ctx.fill();
-
-      // ear
-      ctx.fillStyle = '#f7c29b';
-      ctx.beginPath();
-      ctx.arc(-hr * 0.92, hy + hr * 0.08, hr * 0.24, 0, TAU);
-      ctx.fill();
-
-      // cheeks
-      ctx.fillStyle = 'rgba(255,120,120,0.36)';
+      // ears
+      ctx.fillStyle = '#f3c19b';
       for (const s of [-1, 1]) {
         ctx.beginPath();
-        ctx.ellipse(s * hr * 0.48 + hr * 0.1, hy + hr * 0.34, hr * 0.22, hr * 0.15, 0, 0, TAU);
+        ctx.arc(s * hr * 0.98, hy + hr * 0.06, hr * 0.22, 0, TAU);
         ctx.fill();
       }
-
-      // eyes (looking forward-right)
-      const wide = clamp((Math.abs(theta) - 0.45) / 0.4, 0, 1);
-      const er = hr * (0.17 + wide * 0.05);
-      for (const s of [-1, 1]) {
-        const ex = s * hr * 0.36 + hr * 0.16;
-        const ey = hy - hr * 0.06;
-        if (dead) {
-          ctx.strokeStyle = '#3a2030';
-          ctx.lineWidth = Math.max(2, hr * 0.12);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(ex - er, ey - er);
-          ctx.lineTo(ex + er, ey + er);
-          ctx.moveTo(ex + er, ey - er);
-          ctx.lineTo(ex - er, ey + er);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(ex, ey, er * 1.25, 0, TAU);
-          ctx.fill();
-          ctx.fillStyle = '#2b1a3a';
-          ctx.beginPath();
-          ctx.arc(ex + hr * 0.08, ey + er * 0.1, er * 0.72, 0, TAU);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.9)';
-          ctx.beginPath();
-          ctx.arc(ex + hr * 0.05, ey - er * 0.14, er * 0.28, 0, TAU);
-          ctx.fill();
-          // worried brow
-          ctx.strokeStyle = '#3d2458';
-          ctx.lineWidth = Math.max(1.6, hr * 0.1);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(ex - s * er * 0.9, ey - er * 1.75 - wide * er * 0.3);
-          ctx.lineTo(ex + s * er * 1.05, ey - er * 1.35);
-          ctx.stroke();
-        }
-      }
-
-      // mouth
-      ctx.strokeStyle = '#5a2e20';
-      ctx.lineWidth = Math.max(2, hr * 0.13);
-      ctx.lineCap = 'round';
+      // hood collar bunched at the neck
+      ctx.fillStyle = '#9a45e6';
       ctx.beginPath();
-      if (dead) {
-        ctx.arc(hr * 0.18, hy + hr * 0.46, hr * 0.2, Math.PI * 1.1, Math.PI * 1.9);
-      } else if (wide > 0.35) {
-        ctx.ellipse(hr * 0.18, hy + hr * 0.46, hr * 0.16, hr * 0.2, 0, 0, TAU);
-      } else {
-        ctx.moveTo(hr * 0.02, hy + hr * 0.46);
-        ctx.quadraticCurveTo(hr * 0.16, hy + hr * 0.58, hr * 0.3, hy + hr * 0.46);
-        ctx.quadraticCurveTo(hr * 0.42, hy + hr * 0.36, hr * 0.54, hy + hr * 0.44);
-      }
-      ctx.stroke();
-
-      // sweat drop when struggling
-      if (!dead && wide > 0.3) {
-        ctx.fillStyle = 'rgba(140,210,255,0.9)';
-        const dx = -hr * 1.15;
-        const dy = hy - hr * 0.45 + Math.sin(time * 5) * hr * 0.12;
-        ctx.beginPath();
-        ctx.moveTo(dx, dy - hr * 0.34);
-        ctx.quadraticCurveTo(dx + hr * 0.24, dy + hr * 0.06, dx, dy + hr * 0.2);
-        ctx.quadraticCurveTo(dx - hr * 0.24, dy + hr * 0.06, dx, dy - hr * 0.34);
-        ctx.fill();
-      }
+      ctx.ellipse(0, hy + hr * 0.78, hr * 1.02, hr * 0.42, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(-hr * 0.28, hy + hr * 0.68, hr * 0.4, hr * 0.16, 0.2, 0, TAU);
+      ctx.fill();
 
       ctx.restore();
     }
 
     function drawMeter() {
-      const cx = charX;
+      const cx = vx;
       const cy = meterY;
       const R = meterR;
       const a0 = -Math.PI / 2;
       ctx.save();
       ctx.lineCap = 'round';
 
-      // backing arc
-      ctx.strokeStyle = 'rgba(24,16,52,0.45)';
-      ctx.lineWidth = Math.max(7, R * 0.17);
+      // backing plate for legibility against the sky
+      ctx.fillStyle = 'rgba(12,8,32,0.42)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.34, 0, TAU);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(24,16,52,0.55)';
+      ctx.lineWidth = Math.max(6, R * 0.17);
       ctx.beginPath();
       ctx.arc(cx, cy, R, a0 - MAX_LEAN, a0 + MAX_LEAN);
       ctx.stroke();
 
-      // coloured zones
       const zones: [number, number, string][] = [
         [-1, -0.6, '#ff453a'],
         [-0.6, -0.32, '#ffd60a'],
@@ -651,7 +646,7 @@ const game: GameModule = {
         [0.32, 0.6, '#ffd60a'],
         [0.6, 1, '#ff453a'],
       ];
-      ctx.lineWidth = Math.max(4, R * 0.09);
+      ctx.lineWidth = Math.max(3.5, R * 0.09);
       for (const [za, zb, col] of zones) {
         ctx.strokeStyle = col;
         ctx.beginPath();
@@ -659,9 +654,8 @@ const game: GameModule = {
         ctx.stroke();
       }
 
-      // ticks at the danger angles
       ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-      ctx.lineWidth = Math.max(1.5, R * 0.035);
+      ctx.lineWidth = Math.max(1.4, R * 0.035);
       for (const s of [-1, 1]) {
         const a = a0 + s * MAX_LEAN;
         ctx.beginPath();
@@ -670,13 +664,12 @@ const game: GameModule = {
         ctx.stroke();
       }
 
-      // needle
       const th = clamp(theta, -MAX_LEAN * 1.1, MAX_LEAN * 1.1);
       const na = a0 + th;
       const nx = cx + Math.cos(na) * R * 0.9;
       const ny = cy + Math.sin(na) * R * 0.9;
       ctx.strokeStyle = Math.abs(theta) > MAX_LEAN * 0.72 ? '#ff6b61' : '#ffffff';
-      ctx.lineWidth = Math.max(3, R * 0.075);
+      ctx.lineWidth = Math.max(2.5, R * 0.075);
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(na) * R * 0.18, cy + Math.sin(na) * R * 0.18);
       ctx.lineTo(nx, ny);
@@ -695,7 +688,7 @@ const game: GameModule = {
     function drawGustTag(w: number) {
       if (windStrength < 0.6 || state !== 'play') return;
       const a = clamp(windStrength / 3, 0, 1) * 0.9;
-      const fs = Math.max(12, Math.min(w, lh) * 0.03);
+      const fs = Math.max(12, Math.min(w, lh) * 0.028);
       ctx.save();
       ctx.globalAlpha = a;
       ctx.textAlign = 'center';
@@ -703,7 +696,7 @@ const game: GameModule = {
       ctx.font = `800 ${fs}px ${FONT}`;
       const label = windDir > 0 ? 'GUST  →' : '←  GUST';
       const gx = w / 2;
-      const gy = Math.max(fs * 1.6, lh * 0.085);
+      const gy = meterY + meterR * 1.8;
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(30,18,66,0.6)';
       ctx.strokeText(label, gx, gy);
@@ -781,7 +774,6 @@ const game: GameModule = {
         const grace = clamp((runT - 2.4) / 1.6, 0, 1);
         const graceS = grace * grace * (3 - 2 * grace);
 
-        // input: keys take priority, then pointer, else auto-balance
         let off: number | null = null;
         const kd = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
         if (kd !== 0) off = kd;
@@ -811,7 +803,6 @@ const game: GameModule = {
           K = lerp(27, 17, diff);
           G = lerp(6.5, 8.5, diff);
         } else {
-          // gentle auto-balance for the opening seconds, then it fades and the wobble wins
           K = lerp(30, 4.2, graceS);
           G = lerp(2.2, 7.5, graceS);
           target = clamp(-wind * 0.16 + Math.sin(time * 1.9) * 0.07, -0.4, 0.4) * (1 - graceS * 0.55);
@@ -832,13 +823,13 @@ const game: GameModule = {
         if (dusty > 0.13 && !api.reducedMotion) {
           dusty = 0;
           parts.spawn({
-            x: charX - charH * 0.12 + rand(-charH * 0.06, charH * 0.06),
-            y: groundY - charH * 0.01,
-            vx: -baseSpeed * rand(0.35, 0.7),
-            vy: -rand(6, 30),
+            x: vx + theta * lw * 0.16 + rand(-charH * 0.1, charH * 0.1),
+            y: lh * 0.845,
+            vx: rand(-40, 40),
+            vy: -rand(6, 26),
             max: rand(0.35, 0.6),
             size: charH * rand(0.025, 0.045),
-            color: 'rgba(236,230,255,0.55)',
+            color: 'rgba(236,230,255,0.45)',
             gravity: -20,
             drag: 0.93,
             shape: 'circle',
@@ -847,9 +838,9 @@ const game: GameModule = {
         // sweat droplets when over-leaning
         if (Math.abs(theta) > 0.72 && Math.random() < dt * 9) {
           parts.spawn({
-            x: charX + Math.sin(theta) * charH * 0.95 + rand(-charH * 0.08, charH * 0.08),
-            y: groundY - Math.cos(theta) * charH * 0.95,
-            vx: -baseSpeed * rand(0.4, 0.9) + (theta > 0 ? charH * 0.6 : -charH * 0.6),
+            x: vx + theta * lw * 0.16 + Math.sin(theta) * charH * 0.45,
+            y: lh * 0.845 - charH * 0.95,
+            vx: (theta > 0 ? charH * 0.9 : -charH * 0.9) + rand(-40, 40),
             vy: -rand(40, 140),
             max: rand(0.35, 0.5),
             size: charH * 0.028,
@@ -879,18 +870,24 @@ const game: GameModule = {
       parts.update(dt);
 
       /* ------------------------------- draw ------------------------------ */
-      fillBands(w, h);
+      const camShift = -clamp(theta, -1, 1) * w * 0.045;
+      ctx.save();
+      ctx.translate(camShift, 0);
+
+      drawSky(w, h);
+      drawGround();
       drawBuildings();
-      drawStreet();
-      drawProps();
+      drawLamps();
       drawWind(w, h);
 
       const shx = shake > 0 && !api.reducedMotion ? (Math.random() - 0.5) * 12 * shake : 0;
       const shy = shake > 0 && !api.reducedMotion ? (Math.random() - 0.5) * 12 * shake : 0;
       ctx.save();
       ctx.translate(shx, shy);
-      drawCharacter();
       parts.draw(ctx);
+      drawCharacter();
+      ctx.restore();
+
       ctx.restore();
 
       drawMeter();

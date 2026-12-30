@@ -17,7 +17,7 @@ interface LevelDef {
 const LEVELS: LevelDef[] = [
   { anchors: [{ x: 0.5, y: 0.14 }], candy: { x: 0.5, y: 0.42 }, mouth: { x: 0.5, y: 0.83 }, stars: [{ x: 0.5, y: 0.64 }] },
   { anchors: [{ x: 0.36, y: 0.14 }, { x: 0.64, y: 0.14 }], candy: { x: 0.5, y: 0.42 }, mouth: { x: 0.5, y: 0.84 }, stars: [{ x: 0.5, y: 0.64 }] },
-  { anchors: [{ x: 0.3, y: 0.13 }], candy: { x: 0.62, y: 0.4 }, mouth: { x: 0.8, y: 0.83 }, stars: [{ x: 0.72, y: 0.6 }] },
+  { anchors: [{ x: 0.42, y: 0.13 }], candy: { x: 0.3, y: 0.4 }, mouth: { x: 0.62, y: 0.83 }, stars: [{ x: 0.46, y: 0.56 }] },
   { anchors: [{ x: 0.32, y: 0.13 }, { x: 0.68, y: 0.12 }], candy: { x: 0.5, y: 0.42 }, mouth: { x: 0.24, y: 0.84 }, stars: [{ x: 0.36, y: 0.62 }] },
   { anchors: [{ x: 0.5, y: 0.11 }], candy: { x: 0.3, y: 0.34 }, mouth: { x: 0.78, y: 0.83 }, stars: [{ x: 0.46, y: 0.5 }, { x: 0.64, y: 0.62 }] },
   { anchors: [{ x: 0.24, y: 0.13 }, { x: 0.5, y: 0.11 }, { x: 0.76, y: 0.13 }], candy: { x: 0.5, y: 0.4 }, mouth: { x: 0.5, y: 0.86 }, stars: [{ x: 0.38, y: 0.64 }, { x: 0.62, y: 0.64 }] },
@@ -612,81 +612,150 @@ const game: GameModule = {
       const bob = Math.sin(time * 2) * r * 0.05;
       const cx = mouth.x;
       const cy = mouth.y + r * 0.62 + bob;
-      // body
-      const bodyG = ctx.createRadialGradient(cx - r * 0.5, cy - r * 0.6, r * 0.2, cx, cy, r * 1.9);
-      bodyG.addColorStop(0, '#8ef0b0');
-      bodyG.addColorStop(0.6, '#3ecf7a');
-      bodyG.addColorStop(1, '#1c8f52');
+      const chomp = state === 'won' ? 0.2 : 0.62 + Math.sin(time * 5) * 0.05;
+
+      // soft contact shadow
+      ctx.fillStyle = 'rgba(20,12,40,0.18)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + r * 1.18, r * 1.35, r * 0.26, 0, 0, TAU);
+      ctx.fill();
+
+      /* ---- chubby body ---- */
+      const bodyG = ctx.createRadialGradient(cx - r * 0.55, cy - r * 0.7, r * 0.15, cx, cy, r * 1.95);
+      bodyG.addColorStop(0, '#b6f7cf');
+      bodyG.addColorStop(0.45, '#4fd98c');
+      bodyG.addColorStop(0.85, '#2aa565');
+      bodyG.addColorStop(1, '#15784a');
       ctx.fillStyle = bodyG;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, r * 1.55, r * 1.28, 0, 0, TAU);
+      ctx.ellipse(cx, cy, r * 1.52, r * 1.26, 0, 0, TAU);
       ctx.fill();
-      // little horns
-      ctx.fillStyle = pal.dark ? '#ffd60a' : '#ffb800';
+
+      // belly patch
+      ctx.save();
+      ctx.globalAlpha = 0.4;
+      const belly = ctx.createRadialGradient(cx, cy + r * 0.4, r * 0.1, cx, cy + r * 0.3, r * 1.1);
+      belly.addColorStop(0, '#fff6cf');
+      belly.addColorStop(1, 'rgba(255,246,207,0)');
+      ctx.fillStyle = belly;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + r * 0.35, r * 1.1, r * 0.9, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      // rim light on the upper left
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      const rim = ctx.createLinearGradient(cx - r * 1.5, cy - r * 1.3, cx + r * 1.5, cy + r * 1.2);
+      rim.addColorStop(0, 'rgba(255,255,255,0.4)');
+      rim.addColorStop(0.4, 'rgba(255,255,255,0)');
+      rim.addColorStop(1, 'rgba(0,40,20,0.35)');
+      ctx.fillStyle = rim;
+      ctx.fillRect(cx - r * 1.7, cy - r * 1.5, r * 3.4, r * 3);
+      ctx.restore();
+
+      /* ---- little rounded horns ---- */
+      ctx.fillStyle = pal.dark ? '#ffd60a' : '#ffbe2e';
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.moveTo(cx + side * r * 0.95, cy - r * 0.95);
-        ctx.lineTo(cx + side * r * 1.22, cy - r * 1.45);
-        ctx.lineTo(cx + side * r * 0.62, cy - r * 1.12);
+        ctx.moveTo(cx + side * r * 1.02, cy - r * 0.92);
+        ctx.quadraticCurveTo(cx + side * r * 1.36, cy - r * 1.62, cx + side * r * 0.66, cy - r * 1.12);
         ctx.closePath();
         ctx.fill();
       }
-      // mouth
-      const open = state === 'won' ? 0.25 : 0.62 + Math.sin(time * 5) * 0.05;
+
+      /* ---- mouth ---- */
       const mx = mouth.x;
       const my = mouth.y + bob * 0.5;
       ctx.save();
       ctx.beginPath();
-      ctx.ellipse(mx, my, r * 0.92, r * open, 0, 0, TAU);
-      ctx.fillStyle = state === 'won' ? '#ffd1dc' : '#3a1030';
+      ctx.ellipse(mx, my, r * 0.94, r * chomp, 0, 0, TAU);
+      // inner gradient: deep throat to warm rim
+      const mg = ctx.createRadialGradient(mx, my - r * chomp * 0.2, r * 0.05, mx, my, r * 1.05);
+      if (state === 'won') {
+        mg.addColorStop(0, '#ffe3ea');
+        mg.addColorStop(1, '#ff9fb5');
+      } else {
+        mg.addColorStop(0, '#2a0a22');
+        mg.addColorStop(0.65, '#57123a');
+        mg.addColorStop(1, '#8a2346');
+      }
+      ctx.fillStyle = mg;
       ctx.fill();
-      ctx.strokeStyle = pal.dark ? '#0f6b3a' : '#178a4a';
-      ctx.lineWidth = Math.max(3, r * 0.09);
+      // lip rim
+      ctx.strokeStyle = pal.dark ? '#0c5a32' : '#128048';
+      ctx.lineWidth = Math.max(3, r * 0.095);
       ctx.stroke();
+      ctx.restore();
+
       // tongue
       if (state !== 'won') {
+        const tw = Math.sin(time * 3) * r * 0.08;
+        const tg = ctx.createRadialGradient(mx + tw, my + r * chomp * 0.42, r * 0.05, mx, my + r * chomp * 0.4, r * 0.5);
+        tg.addColorStop(0, '#ff9db4');
+        tg.addColorStop(1, '#e8577f');
+        ctx.fillStyle = tg;
         ctx.beginPath();
-        ctx.ellipse(mx + Math.sin(time * 3) * r * 0.08, my + r * open * 0.45, r * 0.42, r * open * 0.35, 0, 0, TAU);
-        ctx.fillStyle = '#ff6b8b';
+        ctx.ellipse(mx + tw, my + r * chomp * 0.46, r * 0.44, r * chomp * 0.34, 0, 0, TAU);
         ctx.fill();
       }
-      // teeth
-      ctx.fillStyle = '#ffffff';
-      const teeth = 4;
+
+      // upper teeth: rounded little fangs
+      ctx.fillStyle = '#fffdf6';
+      const teeth = 5;
       for (let i = 0; i < teeth; i++) {
-        const tx = mx - r * 0.66 + (i + 0.5) * ((r * 1.32) / teeth);
-        const th = r * 0.2;
+        const tx = mx - r * 0.68 + (i + 0.5) * ((r * 1.36) / teeth);
+        const th = r * (i === 2 ? 0.26 : 0.19);
+        const tw = r * 0.115;
         ctx.beginPath();
-        ctx.moveTo(tx - r * 0.12, my - r * open * 0.92);
-        ctx.lineTo(tx, my - r * open * 0.92 + th);
-        ctx.lineTo(tx + r * 0.12, my - r * open * 0.92);
+        ctx.moveTo(tx - tw, my - r * chomp * 0.95);
+        ctx.quadraticCurveTo(tx - tw * 0.4, my - r * chomp * 0.7 + th * 0.6, tx, my - r * chomp * 0.7 + th);
+        ctx.quadraticCurveTo(tx + tw * 0.4, my - r * chomp * 0.7 + th * 0.6, tx + tw, my - r * chomp * 0.95);
         ctx.closePath();
         ctx.fill();
       }
-      ctx.restore();
-      // eyes
+
+      /* ---- eyes ---- */
       for (const side of [-1, 1]) {
-        const ex = cx + side * r * 0.62;
-        const ey = cy - r * 0.82;
-        ctx.fillStyle = '#ffffff';
+        const ex = cx + side * r * 0.66;
+        const ey = cy - r * 0.86;
+        // eye socket
+        ctx.fillStyle = 'rgba(10,60,36,0.28)';
         ctx.beginPath();
-        ctx.arc(ex, ey, r * 0.26, 0, TAU);
+        ctx.ellipse(ex, ey, r * 0.3, r * 0.32, 0, 0, TAU);
         ctx.fill();
         if (state === 'won') {
-          ctx.strokeStyle = '#1d1d1f';
-          ctx.lineWidth = Math.max(2, r * 0.07);
+          ctx.strokeStyle = '#14381f';
+          ctx.lineWidth = Math.max(2, r * 0.075);
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(ex, ey + r * 0.05, r * 0.14, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.arc(ex, ey + r * 0.05, r * 0.15, Math.PI * 1.12, Math.PI * 1.88);
           ctx.stroke();
         } else {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ex, ey, r * 0.27, 0, TAU);
+          ctx.fill();
           const dx = candy.x - ex;
           const dy = candy.y - ey;
           const dd = Math.hypot(dx, dy) || 1;
-          ctx.fillStyle = '#1d1d1f';
+          ctx.fillStyle = '#1b2a22';
           ctx.beginPath();
-          ctx.arc(ex + (dx / dd) * r * 0.09, ey + (dy / dd) * r * 0.09, r * 0.12, 0, TAU);
+          ctx.arc(ex + (dx / dd) * r * 0.1, ey + (dy / dd) * r * 0.1, r * 0.135, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.9)';
+          ctx.beginPath();
+          ctx.arc(ex + (dx / dd) * r * 0.06 - r * 0.05, ey + (dy / dd) * r * 0.06 - r * 0.06, r * 0.05, 0, TAU);
           ctx.fill();
         }
+      }
+
+      // rosy cheeks
+      ctx.fillStyle = 'rgba(255,120,150,0.36)';
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + side * r * 1.02, cy - r * 0.34, r * 0.22, r * 0.13, 0, 0, TAU);
+        ctx.fill();
       }
     }
 

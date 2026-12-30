@@ -143,6 +143,8 @@ const game: GameModule = {
     let nextId = 1;
     let boss: Enemy | null = null;
     let bossSpawned = false;
+    /** endless mode: a new boss arrives every RUN_TIME seconds */
+    let nextBossT = BOSS_AT;
     let win = false;
     let overT = 0;
     let ups: Record<UpId, number> = { multishot: 0, pierce: 0, orb: 0, firerate: 0, speed: 0, maxhp: 0, magnet: 0 };
@@ -471,6 +473,7 @@ const game: GameModule = {
       nextId = 1;
       boss = null;
       bossSpawned = false;
+      nextBossT = BOSS_AT;
       win = false;
       overT = 0;
       ups = { multishot: 0, pierce: 0, orb: 0, firerate: 0, speed: 0, maxhp: 0, magnet: 0 };
@@ -506,18 +509,17 @@ const game: GameModule = {
       shake *= Math.pow(0.0009, dt);
       orbAngle += dt * 2.5;
 
-      if (!bossSpawned && runT >= BOSS_AT) {
+      // endless mode: the Arena King returns every RUN_TIME seconds and the
+      // horde keeps getting tougher — survive as long as you can
+      if (runT >= nextBossT) {
         bossSpawned = true;
+        nextBossT += RUN_TIME;
         const p = spawnPoint();
         boss = makeEnemy('boss', p.x, p.y);
         enemies.push(boss);
         shake = Math.max(shake, 8);
         audio.play('bell', { pitch: 0.6, gain: 0.22 });
-        api.hint('The Arena King has arrived — keep moving!');
-      }
-      if (runT >= RUN_TIME) {
-        endRun(true);
-        return;
+        api.hint('The Arena King is back — the horde grows stronger!');
       }
 
       // --- player movement: keyboard or pointer ---
@@ -599,7 +601,7 @@ const game: GameModule = {
       }
 
       // --- spawn waves ---
-      const interval = lerp(1.25, 0.62, clamp(runT / 150, 0, 1));
+      const interval = Math.max(0.34, lerp(1.25, 0.62, clamp(runT / 150, 0, 1)) - Math.max(0, runT - 150) * 0.0011);
       spawnAcc += dt;
       while (spawnAcc >= interval) {
         spawnAcc -= interval;
@@ -745,8 +747,8 @@ const game: GameModule = {
         bullets = bullets.filter((b) => !b.dead);
       }
 
-      // DOM progress bar mirrors how much of the 3:00 run is left
-      const prog = Math.round(clamp(1 - runT / RUN_TIME, 0, 1) * 200) / 200;
+      // DOM progress bar shows how close the next Arena King is
+      const prog = Math.round(clamp(1 - (nextBossT - runT) / RUN_TIME, 0, 1) * 200) / 200;
       if (prog !== lastProg) {
         lastProg = prog;
         api.setProgress(prog);
@@ -1145,8 +1147,9 @@ const game: GameModule = {
       const h = lh;
       const S = clamp(Math.min(w, h) / 480, 0.72, 1.15);
 
-      // timer pill, top-center
-      const timeLeft = Math.max(0, RUN_TIME - runT);
+      // timer pill, top-center — endless mode counts UP, boss every 3 minutes
+      const sinceBoss = nextBossT - runT;
+      const bossSoon = sinceBoss <= 15;
       const pillW = 92 * S;
       const pillH = 26 * S;
       const pillX = w / 2 - pillW / 2;
@@ -1154,14 +1157,14 @@ const game: GameModule = {
       roundRectPath(ctx, pillX, pillY, pillW, pillH, pillH / 2);
       ctx.fillStyle = 'rgba(10,6,24,0.62)';
       ctx.fill();
-      ctx.strokeStyle = timeLeft <= 15 ? 'rgba(255,77,109,0.9)' : 'rgba(191,90,242,0.55)';
+      ctx.strokeStyle = bossSoon ? 'rgba(255,77,109,0.9)' : 'rgba(191,90,242,0.55)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      ctx.fillStyle = timeLeft <= 15 ? '#ffb3c0' : '#ffffff';
+      ctx.fillStyle = bossSoon ? '#ffb3c0' : '#ffffff';
       ctx.font = `700 ${13.5 * S}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(fmtTime(timeLeft), w / 2, pillY + pillH / 2 + 0.5);
+      ctx.fillText(fmtTime(runT), w / 2, pillY + pillH / 2 + 0.5);
 
       // hearts
       const hs = 9.5 * S;

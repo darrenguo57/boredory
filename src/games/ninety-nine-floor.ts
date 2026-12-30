@@ -65,6 +65,8 @@ const game: GameModule = {
     let prevCx = 0;
     let nextSpawnY = 0;
     let spawnedCount = 0;
+    /** how many risky (hazard) platforms were placed in a row — capped so a safe step always exists */
+    let riskStreak = 0;
     let dustT = 0;
     let wallRnd = seeded(2024);
     let wallSpecks: { x: number; y: number; r: number; a: number }[] = [];
@@ -123,16 +125,24 @@ const game: GameModule = {
       } else {
         const f = Math.min(1, y / (floorH * 70));
         const r = Math.random();
-        if (r < 0.1 + 0.07 * f) type = 'spiky';
-        else if (r < 0.25 + 0.09 * f) type = 'crumbly';
-        else if (r < 0.4 + 0.09 * f) type = 'mover';
-        else if (r < 0.52 + 0.09 * f) type = 'saw';
+        // never stack more than two hazard platforms in a row, otherwise the
+        // shaft can become a dead drop ("the stairs just stop appearing")
+        const forcedSafe = riskStreak >= 2;
+        if (!forcedSafe) {
+          if (r < 0.08 + 0.05 * f) type = 'spiky';
+          else if (r < 0.2 + 0.07 * f) type = 'crumbly';
+          else if (r < 0.33 + 0.07 * f) type = 'mover';
+          else if (r < 0.44 + 0.08 * f) type = 'saw';
+        }
+        riskStreak = type === 'normal' ? 0 : riskStreak + 1;
         pw = (type === 'saw' ? rand(0.42, 0.54) : rand(0.31, 0.48)) * SW;
+        // a guaranteed safe ledge is a little wider so it is easy to land on
+        if (forcedSafe) pw = rand(0.42, 0.54) * SW;
         const minCx = shaftL + pw / 2 + 0.025 * SW;
         const maxCx = shaftR - pw / 2 - 0.025 * SW;
         cx = clamp(prevCx + rand(-0.36, 0.36) * SW, minCx, maxCx);
       }
-      const gap = idx === 0 ? 0.22 * h : idx === 1 ? 0.21 * h : rand(0.2, 0.27) * h;
+      const gap = idx === 0 ? 0.22 * h : idx === 1 ? 0.21 * h : rand(0.19, 0.245) * h;
       nextSpawnY = y + gap;
       prevCx = cx;
       plats.push({
@@ -179,6 +189,7 @@ const game: GameModule = {
       startCx = startPlat.x;
       prevCx = startPlat.x;
       spawnedCount = 0;
+      riskStreak = 0;
       nextSpawnY = startPlat.y + 0.22 * h;
       player = { x: startPlat.x, y: startPlat.y - pr, vx: 0, vy: 0, r: pr, on: startPlat, squash: 0, face: 1 };
       while (nextSpawnY < camY + h + 0.45 * h) spawnOne();

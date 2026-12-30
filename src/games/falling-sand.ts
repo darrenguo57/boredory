@@ -110,8 +110,8 @@ const game: GameModule = {
       bw = w - pad * 2;
       bh = h - by - pad;
 
-      // grid resolution: ~12.6k cells regardless of aspect
-      const targetCells = 12600;
+      // grid resolution: ~28k cells regardless of aspect (finer pixels)
+      const targetCells = 28000;
       const cell = Math.sqrt((bw * bh) / targetCells);
       const ngw = clamp(Math.round(bw / cell), 40, 320);
       const ngh = clamp(Math.round(bh / cell), 40, 320);
@@ -345,15 +345,15 @@ const game: GameModule = {
         life[i] = 4;
         return;
       }
-      // ignite touching wood
+      // ignite touching wood — fire readily catches wood on contact
       let ate = false;
       const around = [up, down, left, right];
       for (let k = 0; k < 4; k++) {
         const ni = around[k];
         if (ni < 0) continue;
-        if (cells[ni] === WOOD && Math.random() < 0.06) {
+        if (cells[ni] === WOOD && Math.random() < 0.45) {
           cells[ni] = FIRE;
-          life[ni] = 40 + ((Math.random() * 34) | 0);
+          life[ni] = 50 + ((Math.random() * 30) | 0);
           ate = true;
         }
       }

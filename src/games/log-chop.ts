@@ -414,71 +414,157 @@ const game: GameModule = {
     function drawAxe(angle: number) {
       const L = axeL;
       const r = R;
-      const ht = r * 0.085;
+      const ht = r * 0.09;
       ctx.save();
       ctx.translate(pivotX, pivotY);
       ctx.rotate(angle);
 
-      // handle
-      roundRectPath(ctx, -L * 0.17, -ht, L * 1.2, ht * 2, ht * 0.9);
-      const hg = ctx.createLinearGradient(0, -ht, 0, ht);
-      hg.addColorStop(0, '#c98f55');
-      hg.addColorStop(0.35, '#e9ba7e');
-      hg.addColorStop(0.7, '#b57a42');
-      hg.addColorStop(1, '#875427');
+      // ---- beautiful wooden handle with grain texture ----
+      const hg = ctx.createLinearGradient(0, -ht * 1.6, 0, ht * 1.6);
+      hg.addColorStop(0, '#a8682e');
+      hg.addColorStop(0.18, '#d9a464');
+      hg.addColorStop(0.4, '#f0c488');
+      hg.addColorStop(0.62, '#c98d4a');
+      hg.addColorStop(0.82, '#8a5424');
+      hg.addColorStop(1, '#6a3e18');
+      roundRectPath(ctx, -L * 0.2, -ht * 1.1, L * 1.28, ht * 2.2, ht * 1.1);
       ctx.fillStyle = hg;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(58,33,13,0.78)';
-      ctx.lineWidth = Math.max(1.2, r * 0.022);
+      ctx.strokeStyle = 'rgba(46,26,10,0.85)';
+      ctx.lineWidth = Math.max(1.4, r * 0.026);
       ctx.stroke();
-      // grain lines
-      ctx.strokeStyle = 'rgba(90,55,25,0.34)';
-      ctx.lineWidth = Math.max(1, r * 0.014);
-      for (const gy of [-ht * 0.35, ht * 0.05, ht * 0.4]) {
+
+      // wood grain — flowing wavy lines along the handle
+      ctx.save();
+      roundRectPath(ctx, -L * 0.2, -ht * 1.1, L * 1.28, ht * 2.2, ht * 1.1);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(80,48,18,0.38)';
+      ctx.lineWidth = Math.max(1, r * 0.012);
+      ctx.lineCap = 'round';
+      for (let k = 0; k < 5; k++) {
+        const gy = -ht * 0.85 + k * ht * 0.42;
         ctx.beginPath();
-        ctx.moveTo(-L * 0.12, gy);
-        ctx.lineTo(L * 1.0, gy * 0.75);
+        ctx.moveTo(-L * 0.18, gy);
+        for (let sx = 0; sx <= 10; sx++) {
+          const u = sx / 10;
+          const gx = -L * 0.18 + u * L * 1.32;
+          const wy = gy + Math.sin(u * 8 + k * 1.3) * ht * 0.16 + Math.sin(u * 22 + k) * ht * 0.05;
+          ctx.lineTo(gx, wy);
+        }
         ctx.stroke();
       }
+      // specular highlight on the handle
+      const hspec = ctx.createLinearGradient(0, -ht, 0, ht);
+      hspec.addColorStop(0, 'rgba(255,255,255,0.4)');
+      hspec.addColorStop(0.4, 'rgba(255,255,255,0.08)');
+      hspec.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = hspec;
+      ctx.fillRect(-L * 0.18, -ht * 1.1, L * 1.3, ht * 1.1);
+      ctx.restore();
 
-      // steel head (poll + flared blade ending at y = bladeH)
-      const steel = ctx.createLinearGradient(L * 0.68, -r * 0.22, L * 1.1, bladeH + r * 0.06);
-      steel.addColorStop(0, '#f5f8fc');
-      steel.addColorStop(0.35, '#bcc7d6');
-      steel.addColorStop(0.62, '#7b899f');
-      steel.addColorStop(1, '#dfe6f0');
+      // metal pommel cap at the end of the handle
+      const pommel = ctx.createLinearGradient(-L * 0.24, -ht, -L * 0.1, ht);
+      pommel.addColorStop(0, '#e8edf4');
+      pommel.addColorStop(0.5, '#9aa6b8');
+      pommel.addColorStop(1, '#5e6a7e');
+      roundRectPath(ctx, -L * 0.28, -ht * 1.15, L * 0.12, ht * 2.3, ht * 0.6);
+      ctx.fillStyle = pommel;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,26,36,0.6)';
+      ctx.lineWidth = Math.max(1, r * 0.016);
+      ctx.stroke();
+
+      // ---- polished steel axe head ----
+      // the head shape: thick eye in the middle, flared blade below
+      const steel = ctx.createLinearGradient(L * 0.62, -r * 0.24, L * 1.12, bladeH + r * 0.08);
+      steel.addColorStop(0, '#f8fbff');
+      steel.addColorStop(0.18, '#d8e2ef');
+      steel.addColorStop(0.38, '#a8b8cc');
+      steel.addColorStop(0.55, '#7c8ca4');
+      steel.addColorStop(0.72, '#c2d0e0');
+      steel.addColorStop(0.88, '#e8eef6');
+      steel.addColorStop(1, '#f8fbff');
       ctx.fillStyle = steel;
       ctx.beginPath();
-      ctx.moveTo(L * 0.66, -r * 0.17);
-      ctx.lineTo(L * 0.9, -r * 0.2);
-      ctx.quadraticCurveTo(L * 1.02, -r * 0.12, L * 1.06, r * 0.06);
-      ctx.lineTo(L * 1.1, bladeH - r * 0.03);
-      ctx.quadraticCurveTo(L * 0.95, bladeH + r * 0.06, L * 0.76, bladeH);
-      ctx.lineTo(L * 0.7, r * 0.14);
+      // poll (top spike)
+      ctx.moveTo(L * 0.72, -r * 0.2);
+      ctx.quadraticCurveTo(L * 0.86, -r * 0.3, L * 0.96, -r * 0.18);
+      // top edge toward blade
+      ctx.quadraticCurveTo(L * 1.06, -r * 0.06, L * 1.1, r * 0.08);
+      // blade flare — wide convex edge at bottom
+      ctx.quadraticCurveTo(L * 1.16, bladeH * 0.5, L * 1.08, bladeH + r * 0.04);
+      ctx.quadraticCurveTo(L * 0.98, bladeH + r * 0.1, L * 0.82, bladeH + r * 0.02);
+      // inner blade curve back up
+      ctx.quadraticCurveTo(L * 0.72, bladeH * 0.55, L * 0.68, r * 0.16);
+      // bottom of eye
+      ctx.quadraticCurveTo(L * 0.62, r * 0.06, L * 0.64, -r * 0.08);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(28,34,46,0.72)';
-      ctx.lineWidth = Math.max(1.2, r * 0.022);
-      ctx.stroke();
-      // honed edge gleam
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = Math.max(1.6, r * 0.032);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(L * 1.09, bladeH - r * 0.06);
-      ctx.quadraticCurveTo(L * 0.95, bladeH + r * 0.045, L * 0.78, bladeH - r * 0.01);
-      ctx.stroke();
-      // bevel line
-      ctx.strokeStyle = 'rgba(40,48,62,0.32)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(L * 0.86, -r * 0.06);
-      ctx.lineTo(L * 0.9, bladeH - r * 0.05);
+      ctx.strokeStyle = 'rgba(22,30,44,0.78)';
+      ctx.lineWidth = Math.max(1.6, r * 0.028);
       ctx.stroke();
 
-      // eye of the axe where the handle meets the head
-      ctx.fillStyle = 'rgba(40,48,62,0.5)';
-      roundRectPath(ctx, L * 0.74, -ht * 1.15, L * 0.16, ht * 2.3, r * 0.03);
+      // blade bevel — lighter inner facet
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(L * 0.96, -r * 0.04);
+      ctx.quadraticCurveTo(L * 1.08, bladeH * 0.5, L * 1.02, bladeH + r * 0.04);
+      ctx.quadraticCurveTo(L * 0.9, bladeH + r * 0.06, L * 0.78, bladeH * 0.5);
+      ctx.quadraticCurveTo(L * 0.74, bladeH * 0.3, L * 0.8, r * 0.08);
+      ctx.closePath();
+      const bevel = ctx.createLinearGradient(L * 0.78, 0, L * 1.08, 0);
+      bevel.addColorStop(0, 'rgba(255,255,255,0.05)');
+      bevel.addColorStop(0.5, 'rgba(255,255,255,0.45)');
+      bevel.addColorStop(1, 'rgba(255,255,255,0.1)');
+      ctx.fillStyle = bevel;
+      ctx.fill();
+      ctx.restore();
+
+      // honed cutting edge — bright gleaming line
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = Math.max(2.2, r * 0.04);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(L * 1.09, bladeH * 0.42);
+      ctx.quadraticCurveTo(L * 1.06, bladeH * 0.78, L * 0.99, bladeH + r * 0.06);
+      ctx.quadraticCurveTo(L * 0.9, bladeH + r * 0.08, L * 0.8, bladeH * 0.62);
+      ctx.stroke();
+
+      // dark edge shadow below the honed line
+      ctx.strokeStyle = 'rgba(30,40,56,0.35)';
+      ctx.lineWidth = Math.max(1, r * 0.014);
+      ctx.beginPath();
+      ctx.moveTo(L * 1.08, bladeH * 0.46);
+      ctx.quadraticCurveTo(L * 1.04, bladeH * 0.78, L * 0.97, bladeH + r * 0.05);
+      ctx.stroke();
+
+      // specular highlight streak across the steel
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = Math.max(1.4, r * 0.02);
+      ctx.beginPath();
+      ctx.moveTo(L * 0.82, -r * 0.14);
+      ctx.quadraticCurveTo(L * 0.92, r * 0.1, L * 0.96, bladeH * 0.3);
+      ctx.stroke();
+
+      // eye of the axe where the handle meets the head (dark band)
+      const eyeG = ctx.createLinearGradient(L * 0.66, -ht, L * 0.84, ht);
+      eyeG.addColorStop(0, '#3a4456');
+      eyeG.addColorStop(0.5, '#1e2634');
+      eyeG.addColorStop(1, '#3a4456');
+      roundRectPath(ctx, L * 0.66, -ht * 1.2, L * 0.2, ht * 2.4, r * 0.04);
+      ctx.fillStyle = eyeG;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // brass rivet on the eye
+      ctx.fillStyle = '#d4a83a';
+      ctx.beginPath();
+      ctx.arc(L * 0.76, 0, r * 0.035, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,230,140,0.8)';
+      ctx.beginPath();
+      ctx.arc(L * 0.75, -r * 0.01, r * 0.014, 0, TAU);
       ctx.fill();
 
       ctx.restore();

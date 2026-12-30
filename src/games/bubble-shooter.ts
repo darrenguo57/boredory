@@ -154,16 +154,17 @@ const game: GameModule = {
       const padW = clamp(w * 0.03, 6, 24);
       const padH = clamp(h * 0.03, 8, 24);
       const rw = (w - padW * 2) / (2 * C);
-      const rh = portrait ? h * 0.06 : (h - padH * 2) / 18.2;
-      r = Math.max(9, Math.min(rw, rh));
+      // smaller bubble radius => a taller-feeling, roomier board
+      const rh = portrait ? h * 0.05 : (h - padH * 2) / 24;
+      r = Math.max(8, Math.min(rw, rh));
       dy = r * Math.sqrt(3);
       gridLeft = (w - 2 * C * r) / 2;
       boardTop = padH;
       launcherX = w / 2;
-      launcherY = h - padH - Math.max(r * 1.25, 18);
+      launcherY = h - padH - Math.max(r * 1.35, 18);
       dangerY = launcherY - r * 2.3;
       maxRows = Math.max(6, Math.floor((dangerY - boardTop - r) / dy) + 1);
-      initRows = portrait ? 8 : 5;
+      initRows = portrait ? 9 : 5;
     }
 
     function neighbors(row: number, col: number): [number, number][] {

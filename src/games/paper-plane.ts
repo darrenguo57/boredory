@@ -72,12 +72,30 @@ const game: GameModule = {
     let trailAcc = 0;
     let floats: FloatText[] = [];
 
+    /** level progression: clearing every ring in one throw advances the level */
+    let level = clamp(storage.get<number>('paper-plane:level', 1), 1, 99);
+
+    function buildRings(lvl: number) {
+      const rr = base * clamp(0.086 / (1 + (lvl - 1) * 0.11), 0.052, 0.086);
+      const rnd = seeded(0x9e37 + lvl * 7919);
+      const n = clamp(3 + Math.floor((lvl - 1) / 2), 3, 5);
+      rings = [];
+      const topBand = Math.min(0.34, 0.16 + (lvl - 1) * 0.022);
+      for (let i = 0; i < n; i++) {
+        const x = layoutW * (0.24 + (i / Math.max(1, n - 1)) * 0.6 + (rnd() - 0.5) * 0.08);
+        const y = layoutH * (topBand + rnd() * (0.66 - topBand));
+        rings.push({ x, y: Math.max(y, layoutH * 0.12), r: rr, collected: false, pop: 0, phase: rnd() * TAU });
+      }
+      api.setProgress(0);
+    }
+
     function pxPerM() {
       return base * PX_PER_M_FACTOR;
     }
 
     function windAt(t: number) {
-      return base * (0.09 * Math.sin(t * 0.33) + 0.05 * Math.sin(t * 0.81 + 1.7));
+      const windK = 1 + (level - 1) * 0.16;
+      return base * windK * (0.09 * Math.sin(t * 0.33) + 0.05 * Math.sin(t * 0.81 + 1.7));
     }
 
     function restPlaneY() {
@@ -104,12 +122,7 @@ const game: GameModule = {
       throwCount = 0;
       aimId = -1;
 
-      const rr = base * 0.078;
-      rings = [
-        { x: w * 0.27, y: h * 0.56, r: rr, collected: false, pop: 0, phase: 0.4 },
-        { x: w * 0.42, y: h * 0.44, r: rr, collected: false, pop: 0, phase: 1.9 },
-        { x: w * 0.63, y: h * 0.3, r: rr, collected: false, pop: 0, phase: 3.3 },
-      ];
+      buildRings(level);
 
       const crnd = seeded(31337);
       clouds = [];
@@ -205,6 +218,18 @@ const game: GameModule = {
       floats.push({ x: r.x, y: r.y - r.r * 0.7, text: '+50', t: 0 });
       shake = Math.min(3, shake + 0.8);
       updateScore(true);
+      api.setProgress(clamp(ringsThis / Math.max(1, rings.length), 0, 1));
+      if (ringsThis >= rings.length) clearLevel();
+    }
+
+    function clearLevel() {
+      audio.play('success', { pitch: 1.05, gain: 0.16 });
+      floats.push({ x: layoutW / 2, y: layoutH * 0.36, text: `LEVEL ${level} CLEARED!`, t: 0 });
+      level = Math.min(99, level + 1);
+      storage.set('paper-plane:level', level);
+      api.hint(`Level ${level}: stronger wind, smaller rings — drag to throw`);
+      buildRings(level);
+      updateScore(true);
     }
 
     function land() {
@@ -264,7 +289,7 @@ const game: GameModule = {
 
       if (state === 'flying') {
         const w = layoutW;
-        const g = base * GRAVITY_FACTOR;
+        const g = base * GRAVITY_FACTOR * (1 + (level - 1) * 0.055);
         const wind = windAt(t);
         const steps = 2;
         const h = dt / steps;

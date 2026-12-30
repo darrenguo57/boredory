@@ -352,6 +352,32 @@ function drawItem(type: number, c: CanvasRenderingContext2D, IW: number, IH: num
   else if (type === 2) drawToyCar(c, IW, IH);
   else drawBlock(c, IW, IH);
 
+  /* studio-style lighting pass: warm key light top-left, cool rim bottom-right,
+     plus contact darkening at the base so the object reads as 3D rather than flat */
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  const light = c.createLinearGradient(-IW * 0.5, -IH * 3, IW * 0.5, 0);
+  light.addColorStop(0, 'rgba(255, 250, 235, 0.30)');
+  light.addColorStop(0.4, 'rgba(255, 255, 255, 0.02)');
+  light.addColorStop(0.72, 'rgba(0, 0, 0, 0.10)');
+  light.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
+  c.fillStyle = light;
+  c.fillRect(-IW, -IH * 3, IW * 2, IH * 3);
+  // cool bounce light from the machine shell
+  const bounce = c.createLinearGradient(0, -IH * 0.55, 0, 0);
+  bounce.addColorStop(0, 'rgba(120, 170, 235, 0)');
+  bounce.addColorStop(1, 'rgba(120, 170, 235, 0.16)');
+  c.fillStyle = bounce;
+  c.fillRect(-IW, -IH * 0.55, IW * 2, IH * 0.55);
+  // specular sheen streak
+  const sheen = c.createLinearGradient(-IW * 0.42, -IH * 3, -IW * 0.1, 0);
+  sheen.addColorStop(0, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = sheen;
+  c.fillRect(-IW, -IH * 3, IW * 2, IH * 3);
+  c.restore();
+
   if (cracksOn && k > 0.2) {
     const a = clamp((k - 0.2) / 0.5, 0, 1);
     const sets = crackSets[type];
@@ -435,6 +461,7 @@ const game: GameModule = {
     let splatAlpha = 0;
     let splatItem = 0;
     let floats: { text: string; t: number; life: number; color: string }[] = [];
+    let rings: { t: number; life: number; maxR: number; w: number; hot: boolean }[] = [];
     let crunchT = -1;
 
     function layout(w: number, h: number) {
@@ -466,6 +493,7 @@ const game: GameModule = {
 
       parts.clear();
       floats = [];
+      rings = [];
       state = 'ready';
       stateT = 0;
       cur = 0;
@@ -621,6 +649,22 @@ const game: GameModule = {
         });
       }
       floats.push({ text: SPLAT_TEXTS[cur], t: 0, life: 0.95, color: cur === 0 ? '#ff8a94' : cur === 1 ? '#ff6b6b' : cur === 2 ? '#ffd23f' : '#fff7c2' });
+
+      // shockwave ring + dust cloud kicked up off the bed
+      rings.push({ t: 0, life: 0.52, maxR: bedW * 0.72, w: Math.max(4, bedH * 0.22), hot: cur === 3 });
+      rings.push({ t: 0.06, life: 0.34, maxR: bedW * 0.44, w: Math.max(2.5, bedH * 0.13), hot: true });
+      parts.burst(cx, bedY - 2, {
+        count: api.reducedMotion ? 6 : 18,
+        colors: ['rgba(210,214,220,0.75)', 'rgba(170,178,188,0.7)', 'rgba(235,238,242,0.65)'],
+        speed: 260,
+        spread: Math.PI * 1.15,
+        angle: -Math.PI / 2,
+        gravity: -40,
+        life: 1.05,
+        size: 8,
+        drag: 0.93,
+        shape: 'circle',
+      });
     }
 
     function updateMachine(dt: number) {
@@ -668,6 +712,10 @@ const game: GameModule = {
       for (let i = floats.length - 1; i >= 0; i--) {
         floats[i].t += dt;
         if (floats[i].t >= floats[i].life) floats.splice(i, 1);
+      }
+      for (let i = rings.length - 1; i >= 0; i--) {
+        rings[i].t += dt;
+        if (rings[i].t >= rings[i].life) rings.splice(i, 1);
       }
     }
 
@@ -1168,6 +1216,21 @@ const game: GameModule = {
       }
     }
 
+    function drawRings() {
+      for (const rg of rings) {
+        const kk = clamp(rg.t / rg.life, 0, 1);
+        const e = easeOutCubic(kk);
+        ctx.save();
+        ctx.globalAlpha = (1 - kk) * 0.7;
+        ctx.strokeStyle = rg.hot ? '#ffc76b' : '#dbe6f2';
+        ctx.lineWidth = Math.max(1.5, rg.w * (1 - kk));
+        ctx.beginPath();
+        ctx.ellipse(cx, bedY - 3, rg.maxR * e, rg.maxR * e * 0.3, 0, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     function drawFloats() {
       const fs = clamp(IW * 0.17, 20, 56);
       for (const f of floats) {
@@ -1273,6 +1336,7 @@ const game: GameModule = {
       drawBackdrop(t, dark);
       drawPress(t, ramBottom);
       drawSplat();
+      drawRings();
 
       if (state === 'swap') {
         const p = clamp(stateT / SWAP_DUR, 0, 1);

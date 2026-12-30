@@ -529,9 +529,9 @@ const game: GameModule = {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // legs (pants)
-      ctx.strokeStyle = '#3d4b70';
-      ctx.lineWidth = u * 0.068;
+      // legs (suit trousers)
+      ctx.strokeStyle = '#2b3557';
+      ctx.lineWidth = u * 0.07;
       for (const f of [footL, footR]) {
         ctx.beginPath();
         ctx.moveTo(hip.x, hip.y);
@@ -550,8 +550,8 @@ const game: GameModule = {
         ctx.fill();
       }
 
-      // arms (skin)
-      ctx.strokeStyle = '#ffc999';
+      // arms (rolled white shirt sleeves)
+      ctx.strokeStyle = '#e9e3d6';
       ctx.lineWidth = u * 0.05;
       for (const hd of [handL, handR]) {
         ctx.beginPath();
@@ -559,13 +559,13 @@ const game: GameModule = {
         ctx.lineTo(hd.x, hd.y);
         ctx.stroke();
       }
-      // sleeves
-      ctx.strokeStyle = '#ff9f0a';
-      ctx.lineWidth = u * 0.062;
+      // suit jacket sleeves
+      ctx.strokeStyle = '#33456f';
+      ctx.lineWidth = u * 0.064;
       for (const hd of [handL, handR]) {
         ctx.beginPath();
         ctx.moveTo(neck.x, neck.y);
-        ctx.lineTo(lerp(neck.x, hd.x, 0.42), lerp(neck.y, hd.y, 0.42));
+        ctx.lineTo(lerp(neck.x, hd.x, 0.5), lerp(neck.y, hd.y, 0.5));
         ctx.stroke();
       }
       // hands
@@ -587,25 +587,52 @@ const game: GameModule = {
       ctx.save();
       ctx.translate(tp.x, tp.y);
       ctx.rotate(tang + Math.PI / 2);
-      const tw = u * 0.16;
-      const th = tl + u * 0.11;
+      const tw = u * 0.17;
+      const th = tl + u * 0.12;
       roundRectPath(ctx, -tw / 2, -th / 2, tw, th, tw * 0.42);
       const sg = ctx.createLinearGradient(-tw / 2, 0, tw / 2, 0);
-      sg.addColorStop(0, '#ffc24d');
-      sg.addColorStop(0.5, '#ff9f0a');
-      sg.addColorStop(1, '#e8800a');
+      sg.addColorStop(0, '#465a8c');
+      sg.addColorStop(0.5, '#2d3f6b');
+      sg.addColorStop(1, '#1d2a4a');
       ctx.fillStyle = sg;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(120,60,0,0.4)';
+      ctx.strokeStyle = 'rgba(14,20,38,0.55)';
       ctx.lineWidth = Math.max(1, u * 0.008);
       ctx.stroke();
-      // stripe
-      ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      roundRectPath(ctx, -tw * 0.36, -th * 0.1, tw * 0.72, th * 0.1, th * 0.04);
+      // lapels / shirt front
+      ctx.fillStyle = '#f2eee6';
+      ctx.beginPath();
+      ctx.moveTo(0, -th * 0.5);
+      ctx.lineTo(tw * 0.24, -th * 0.18);
+      ctx.lineTo(tw * 0.08, th * 0.1);
+      ctx.lineTo(-tw * 0.08, th * 0.1);
+      ctx.lineTo(-tw * 0.24, -th * 0.18);
+      ctx.closePath();
       ctx.fill();
-      // collar
-      ctx.fillStyle = '#ffd60a';
-      roundRectPath(ctx, -tw * 0.3, -th / 2 + u * 0.012, tw * 0.6, u * 0.022, u * 0.01);
+      // red tie
+      ctx.fillStyle = '#d7263d';
+      ctx.beginPath();
+      ctx.moveTo(0, -th * 0.42);
+      ctx.lineTo(tw * 0.1, -th * 0.3);
+      ctx.lineTo(tw * 0.05, th * 0.12);
+      ctx.lineTo(-tw * 0.05, th * 0.12);
+      ctx.lineTo(-tw * 0.1, -th * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      // jacket lapel edges
+      ctx.strokeStyle = 'rgba(12,18,34,0.5)';
+      ctx.lineWidth = Math.max(1, u * 0.006);
+      ctx.beginPath();
+      ctx.moveTo(0, -th * 0.5);
+      ctx.lineTo(tw * 0.24, -th * 0.18);
+      ctx.lineTo(tw * 0.08, th * 0.1);
+      ctx.moveTo(0, -th * 0.5);
+      ctx.lineTo(-tw * 0.24, -th * 0.18);
+      ctx.lineTo(-tw * 0.08, th * 0.1);
+      ctx.stroke();
+      // pocket square
+      ctx.fillStyle = '#ffd166';
+      roundRectPath(ctx, tw * 0.12, th * 0.1, tw * 0.22, th * 0.05, u * 0.006);
       ctx.fill();
       ctx.restore();
 
@@ -637,18 +664,21 @@ const game: GameModule = {
       ctx.strokeStyle = 'rgba(130,75,30,0.4)';
       ctx.lineWidth = Math.max(1, u * 0.008);
       ctx.stroke();
-      // hair cap
+      // balding boss: side hair + shiny crown
       ctx.save();
       ctx.beginPath();
       ctx.arc(0, 0, R, 0, TAU);
       ctx.clip();
-      ctx.fillStyle = '#5a3a29';
+      ctx.fillStyle = '#3b2a20';
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(sx * R * 0.94, -R * 0.08, R * 0.3, R * 0.64, 0, 0, TAU);
+        ctx.fill();
+      }
+      // crown shine
+      ctx.fillStyle = 'rgba(255,255,255,0.38)';
       ctx.beginPath();
-      ctx.ellipse(0, -R * 0.82, R * 0.98, R * 0.62, 0, 0, TAU);
-      ctx.fill();
-      // hair tuft
-      ctx.beginPath();
-      ctx.ellipse(R * 0.12, -R * 1.02, R * 0.26, R * 0.2, 0.5, 0, TAU);
+      ctx.ellipse(-R * 0.22, -R * 0.52, R * 0.3, R * 0.15, -0.5, 0, TAU);
       ctx.fill();
       ctx.restore();
 
@@ -706,8 +736,8 @@ const game: GameModule = {
         }
       }
       // eyebrows
-      ctx.strokeStyle = '#5a3a29';
-      ctx.lineWidth = R * 0.075;
+      ctx.strokeStyle = '#3b2a20';
+      ctx.lineWidth = R * 0.085;
       ctx.lineCap = 'round';
       for (const sx of [-1, 1]) {
         ctx.beginPath();
@@ -715,6 +745,31 @@ const game: GameModule = {
         ctx.lineTo(sx * ex + R * 0.14, ey - R * 0.33 + (isScared ? R * 0.08 : 0));
         ctx.stroke();
       }
+      // boss glasses
+      ctx.strokeStyle = '#14151c';
+      ctx.lineWidth = Math.max(1.1, R * 0.07);
+      ctx.lineCap = 'round';
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(sx * ex, ey, R * 0.29, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(-ex + R * 0.29, ey);
+      ctx.lineTo(ex - R * 0.29, ey);
+      ctx.moveTo(-ex - R * 0.29, ey);
+      ctx.lineTo(-ex - R * 0.6, ey - R * 0.08);
+      ctx.moveTo(ex + R * 0.29, ey);
+      ctx.lineTo(ex + R * 0.6, ey - R * 0.08);
+      ctx.stroke();
+      // moustache
+      ctx.strokeStyle = '#3b2a20';
+      ctx.lineWidth = R * 0.095;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-R * 0.27, R * 0.3);
+      ctx.quadraticCurveTo(0, R * 0.21, R * 0.27, R * 0.3);
+      ctx.stroke();
       // blush
       ctx.fillStyle = 'rgba(255,110,90,0.32)';
       for (const sx of [-1, 1]) {

@@ -37,8 +37,11 @@ interface Shard {
   fill: string;
 }
 
-const HITS_TO_SMASH = 4;
+const HITS_TO_SMASH = 3;
 const RESPAWN_DELAY = 0.8;
+/** Minimum spacing between crack centres, as a fraction of crack-web radius.
+ *  Two webs at this spacing overlap far less than 80% of their area. */
+const MIN_CRACK_SEPARATION = 0.78;
 
 /** Sutherland–Hodgman: clip a convex polygon against the half-plane (pt - m)·n <= 0 */
 function clipHalfPlane(poly: Pt[], mx: number, my: number, nx: number, ny: number): Pt[] {
@@ -77,6 +80,9 @@ const game: GameModule = {
     let pState: 'intact' | 'shattering' | 'respawning' = 'intact';
     let cracks: Pt[][] = [];
     let hitCores: Pt[] = [];
+    let crackRadii: number[] = [];
+    let rejectT = 0;
+    let rejectAt: Pt | null = null;
     let hitsCount = 0;
     let pulses: Pulse[] = [];
     let shards: Shard[] = [];
@@ -117,6 +123,9 @@ const game: GameModule = {
       pState = 'intact';
       cracks = [];
       hitCores = [];
+      crackRadii = [];
+      rejectT = 0;
+      rejectAt = null;
       hitsCount = 0;
       pulses = [];
       shards = [];
@@ -149,7 +158,7 @@ const game: GameModule = {
 
     /* --------------------------- crack building ------------------------- */
 
-    function addCrackWeb(hx: number, hy: number) {
+    function addCrackWeb(hx: number, hy: number): number {
       const rays = randInt(7, 9);
       const baseA = rand(0, TAU);
       const maxLen = minDim * 0.52;
@@ -241,6 +250,8 @@ const game: GameModule = {
           cracks.push([p0, pm, p1]);
         }
       }
+
+      return Math.max(...lens);
     }
 
     /* ------------------------------ shatter ----------------------------- */
@@ -369,11 +380,27 @@ const game: GameModule = {
 
     function hitGlass(x: number, y: number) {
       if (pState !== 'intact') return;
-      hitsCount++;
       const hx = clamp(x, pane.x + 6, pane.x + pane.w - 6);
       const hy = clamp(y, pane.y + 6, pane.y + pane.h - 6);
-      addCrackWeb(hx, hy);
+
+      // Overlap guard: refuse a hit that would pile onto an existing crack web
+      // (spacing ≈ 0.78 × web radius keeps the overlap well below 80%).
+      for (let i = 0; i < hitCores.length; i++) {
+        const c = hitCores[i];
+        const d = Math.hypot(c.x - hx, c.y - hy);
+        if (d < crackRadii[i] * MIN_CRACK_SEPARATION) {
+          rejectT = 0.6;
+          rejectAt = { x: hx, y: hy };
+          audio.play('error', { pitch: 1, gain: 0.1 });
+          api.hint('Too close to an existing crack — hit a fresh spot');
+          return;
+        }
+      }
+
+      hitsCount++;
+      const webR = addCrackWeb(hx, hy);
       hitCores.push({ x: hx, y: hy });
+      crackRadii.push(webR);
       pulses.push({ x: hx, y: hy, t: 0 });
       audio.play('crack', { pitch: 0.86 + hitsCount * 0.08 + rand(-0.04, 0.04) });
       audio.tone(150 + hitsCount * 32, 0.09, { type: 'triangle', gain: 0.13 });
@@ -389,7 +416,12 @@ const game: GameModule = {
         drag: 0.96,
         shape: 'spark',
       });
-      if (hitsCount >= HITS_TO_SMASH) shatter(hx, hy);
+      if (hitsCount >= HITS_TO_SMASH) {
+        shatter(hx, hy);
+      } else {
+        const left = HITS_TO_SMASH - hitsCount;
+        api.hint(`Crack ${hitsCount}/${HITS_TO_SMASH} — ${left} more hit${left > 1 ? 's' : ''} to break it`);
+      }
     }
 
     pointer.onDown = (p) => {
@@ -407,6 +439,7 @@ const game: GameModule = {
 
     function update(dt: number) {
       clock += dt;
+      if (rejectT > 0) rejectT = Math.max(0, rejectT - dt);
       if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
       if (flash > 0) flash = Math.max(0, flash - dt * 2.6);
       if (sweepT >= 0) {
@@ -451,6 +484,10 @@ const game: GameModule = {
           pState = 'intact';
           hitsCount = 0;
           cracks = [];
+          hitCores = [];
+          crackRadii = [];
+          rejectT = 0;
+          rejectAt = null;
           glassOffset = 0;
           settle = 1;
           settleV = 0;
@@ -728,6 +765,24 @@ const game: GameModule = {
           ctx.arc(hc.x, hc.y, cr * 0.45, 0, TAU);
           ctx.fill();
         }
+        // rejected-hit marker (too close to an existing crack)
+        if (rejectT > 0 && rejectAt) {
+          const k = rejectT / 0.6;
+          const rr = minDim * 0.075;
+          ctx.globalAlpha = k;
+          ctx.strokeStyle = '#ff5f56';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(rejectAt.x, rejectAt.y, rr, 0, TAU);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(rejectAt.x - rr * 0.42, rejectAt.y - rr * 0.42);
+          ctx.lineTo(rejectAt.x + rr * 0.42, rejectAt.y + rr * 0.42);
+          ctx.moveTo(rejectAt.x + rr * 0.42, rejectAt.y - rr * 0.42);
+          ctx.lineTo(rejectAt.x - rr * 0.42, rejectAt.y + rr * 0.42);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -813,7 +868,7 @@ const game: GameModule = {
 
     updateScore();
     api.setProgress(null);
-    api.hint('Click the glass');
+    api.hint('Click the glass — 3 well-spaced hits break it');
 
     return {
       destroy() {

@@ -282,13 +282,22 @@ const game: GameModule = {
               jx: (rnd() - 0.5) * tcW * 0.16,
               jy: (rnd() - 0.5) * tcH * 0.16,
             });
-            // assign to tray slot
-            const p = pieces[slot];
-            const sc2 = slot % trayCols;
-            const sr2 = Math.floor(slot / trayCols);
-            p.x = trayX + (sc2 + 0.5) * tcW + p.jx;
-            p.y = trayY + (sr2 + 0.5) * tcH + p.jy;
           }
+        }
+        // shuffle the tray slots so pieces are genuinely scrambled, not just
+        // lifted off the board in reading order
+        const trayOrder = pieces.map((_, i) => i);
+        for (let i = trayOrder.length - 1; i > 0; i--) {
+          const j = Math.floor(rnd() * (i + 1));
+          [trayOrder[i], trayOrder[j]] = [trayOrder[j], trayOrder[i]];
+        }
+        for (let slot = 0; slot < pieces.length; slot++) {
+          const p = pieces[slot];
+          const traySlot = trayOrder[slot];
+          const sc2 = traySlot % trayCols;
+          const sr2 = Math.floor(traySlot / trayCols);
+          p.x = trayX + (sc2 + 0.5) * tcW + p.jx;
+          p.y = trayY + (sr2 + 0.5) * tcH + p.jy;
         }
         placedCount = 0;
         dragIdx = -1;
