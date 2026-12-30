@@ -1,0 +1,29 @@
+{
+  "name": "boredory",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Boredory — free browser stress-relief games for bored moments",
+  "scripts": {
+    "generate": "tsx scripts/generate-registries.ts && tsx scripts/generate-pages.ts && tsx scripts/generate-assets.ts",
+    "predev": "npm run generate",
+    "dev": "vite",
+    "prebuild": "npm run generate",
+    "build": "vite build",
+    "postbuild": "tsx scripts/verify.ts",
+    "preview": "vite preview --port 4173 --strictPort",
+    "verify": "tsx scripts/verify.ts",
+    "qa": "node scripts/qa.mjs",
+    "clips": "node scripts/clips.mjs",
+    "deploy": "wrangler pages deploy dist --project-name boredory"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "playwright": "^1.56.0",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
+  }
+}
