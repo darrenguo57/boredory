@@ -1,0 +1,9 @@
+name = "boredory"
+compatibility_date = "2024-09-01"
+pages_build_output_dir = "dist"
+
+# KV namespace binding for play stats, comments, leaderboard.
+# After creating the namespace in Cloudflare Dashboard, paste its id below.
+# [[kv_namespaces]]
+# binding = "BOREDORY_KV"
+# id = "<YOUR_KV_ID>"

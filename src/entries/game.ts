@@ -1,4 +1,5 @@
 import './common';
+import './game-widget';
 import { loaders } from '../games/index';
 import { Stage } from '../lib/stage';
 import { Pointer, Keys } from '../lib/input';

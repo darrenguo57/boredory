@@ -997,6 +997,77 @@ html[data-theme='dark'] .theme-toggle__moon {
 .stage-card:fullscreen .stage-bar {
   display: none;
 }
+
+/* Game stats & comments widget */
+.game-widget {
+  margin-top: 20px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.game-widget__stats {
+  display: flex;
+  gap: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.game-widget__stats .stat {
+  color: var(--muted);
+}
+.game-widget__stats .stat strong {
+  color: var(--text);
+}
+.game-widget__comments h3 {
+  margin: 14px 0 10px;
+  font-size: 16px;
+}
+.comment-list {
+  max-height: 280px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+.comment {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.comment:last-child { border-bottom: none; }
+.comment__head {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.comment__head .muted {
+  margin-left: 8px;
+  font-size: 12px;
+}
+.comment__text {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.comment-form input,
+.comment-form textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+.comment-form textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+.comment-form button {
+  align-self: flex-start;
+}
+
 .game-cols {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
