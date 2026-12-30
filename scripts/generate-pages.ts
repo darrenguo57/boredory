@@ -220,6 +220,7 @@ for (const g of games) {
       <button class="btn btn--ghost btn--sm" id="btn-restart" type="button">${glyphSvg('restart', { size: 15 })} Restart</button>
       <button class="btn btn--ghost btn--sm" id="btn-sound" type="button" aria-pressed="true"><span class="ico-sound-on">${glyphSvg('sound', { size: 15 })}</span><span class="ico-sound-off">${glyphSvg('mute', { size: 15 })}</span><span id="btn-sound-label">Sound on</span></button>
       <button class="btn btn--ghost btn--sm" id="btn-fullscreen" type="button">${glyphSvg('fullscreen', { size: 15 })} Fullscreen</button>
+      <button class="btn btn--ghost btn--sm" id="btn-share" type="button">${glyphSvg('share', { size: 15 })} Share</button>
     </div>
   </section>
   ${C.adSlot('game')}

@@ -29,6 +29,7 @@ const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement |
 const btnSound = document.getElementById('btn-sound') as HTMLButtonElement | null;
 const btnSoundLabel = document.getElementById('btn-sound-label');
 const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
+const btnShare = document.getElementById('btn-share') as HTMLButtonElement | null;
 
 const audio = new Sfx();
 
@@ -225,6 +226,23 @@ btnFullscreen?.addEventListener('click', () => {
   const el = stageWrap.parentElement || stageWrap;
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   else void el.requestFullscreen?.().catch(() => undefined);
+});
+
+btnShare?.addEventListener('click', async () => {
+  const url = window.location.href;
+  const title = document.title;
+  const shareData = { title, text: `Play ${title} free in your browser`, url };
+  try {
+    if (navigator.share) {
+      await navigator.share(shareData);
+    } else {
+      await navigator.clipboard.writeText(url);
+      btnShare.textContent = 'Link copied!';
+      window.setTimeout(() => { btnShare.innerHTML = '<span class="ico-share"></span> Share'; }, 1500);
+    }
+  } catch {
+    /* user cancelled share sheet */
+  }
 });
 
 /* keep fps mirrored for QA */
