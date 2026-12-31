@@ -33,20 +33,33 @@ interface NoiseOpts {
   dur?: number;
 }
 
+function clamp01(v: number): number {
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
 /** Tiny WebAudio synth — no audio files, everything is generated. */
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   muted: boolean;
+  /** master volume 0..1, independent of the mute toggle */
+  volume: number;
 
   constructor() {
     this.muted = store.get<boolean>('muted', false);
+    this.volume = clamp01(store.get<number>('volume', 0.8));
   }
 
   setMuted(m: boolean) {
     this.muted = m;
     store.set('muted', m);
+  }
+
+  setVolume(v: number) {
+    this.volume = clamp01(v);
+    store.set('volume', this.volume);
+    if (this.master) this.master.gain.value = 0.55 * this.volume;
   }
 
   /** Call from a user gesture to make sure audio is allowed. */
@@ -66,7 +79,7 @@ export class Sfx {
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.55;
+    this.master.gain.value = 0.55 * this.volume;
     this.master.connect(this.ctx.destination);
     // shared 1s white noise buffer
     const len = Math.floor(this.ctx.sampleRate * 1);

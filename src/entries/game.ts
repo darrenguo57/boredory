@@ -30,6 +30,8 @@ const progressFill = document.getElementById('progress-fill') as HTMLElement;
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement | null;
 const btnSound = document.getElementById('btn-sound') as HTMLButtonElement | null;
 const btnSoundLabel = document.getElementById('btn-sound-label');
+const volInput = document.getElementById('volume') as HTMLInputElement | null;
+const volVal = document.getElementById('volume-val');
 const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
 const btnShare = document.getElementById('btn-share') as HTMLButtonElement | null;
 
@@ -232,6 +234,22 @@ btnSound?.addEventListener('click', () => {
   }
 });
 updateSoundButton();
+
+function syncVolumeUi() {
+  const pct = Math.round(audio.volume * 100);
+  if (volInput) {
+    volInput.value = String(pct);
+    volInput.style.setProperty('--vol-fill', `${pct}%`);
+  }
+  if (volVal) volVal.textContent = String(pct);
+}
+
+volInput?.addEventListener('input', () => {
+  audio.setVolume(clamp(Number(volInput.value) / 100, 0, 1));
+  syncVolumeUi();
+  audio.unlock();
+});
+syncVolumeUi();
 
 btnFullscreen?.addEventListener('click', () => {
   const el = stageWrap.parentElement || stageWrap;

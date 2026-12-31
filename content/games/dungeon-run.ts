@@ -6,16 +6,16 @@ const meta: GameMeta = {
   category: 'roguelite',
   accent: '#5e5ce6',
   glyph: 'cube',
-  tagline: 'Slash through 10 torch-lit rooms, grab a relic every 3 doors, bank gold.',
-  description: 'Slash through 10 torch-lit dungeon rooms in a free browser roguelite. Auto-attack monsters, pick relics every 3 rooms, bank gold. No download, phone friendly.',
+  tagline: 'Slash through 15 torch-lit rooms, beat a boss every 5 floors, spend gold at the merchant.',
+  description: 'Slash through 15 torch-lit dungeon rooms in a free browser roguelite. Boss floors every 5 rooms, relics and a merchant shop. No download, phone friendly.',
   controls: 'WASD / arrows or drag to move — auto-slash',
   mode: 'challenge',
   inspiredBy: 'Room-based dungeon roguelites',
   howTo: [
     'Move with WASD, the arrow keys, or by dragging anywhere on screen — your little knight swings at the nearest monster automatically.',
     'Clear every monster in a room to open all four doors and make a treasure chest appear.',
-    'Walk over the chest for gold or a heart, then step into any open door to go one room deeper.',
-    'Every third room offers a relic — click a card or press 1, 2 or 3. Clear all 10 rooms to win.',
+    'Walk over the chest for gold or a heart, then step up to the merchant to spend your gold before taking a door.',
+    'Every third room offers a relic — bosses guard rooms 5, 10 and 15. Clear all 15 rooms to win.',
   ],
   tips: [
     'Circle away while your slash cools down: the swing hits everything in a wide arc, so bunch monsters together before letting it rip.',
@@ -33,7 +33,7 @@ const meta: GameMeta = {
   qa: { action: 'keys', keys: ['ArrowRight'] },
   clip: {
     duration: 18,
-    hook: 'One tiny knight. Ten torch-lit rooms.',
+    hook: 'One tiny knight. Fifteen torch-lit rooms — and three bosses.',
     steps: [
       { at: 1.0, type: 'key', key: 'ArrowRight', dur: 0.8 },
       { at: 2.4, type: 'drag', x: 0.3, y: 0.5, toX: 0.64, toY: 0.5, dur: 1.0 },

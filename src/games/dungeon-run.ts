@@ -4,13 +4,15 @@ import { Particles } from '../lib/particles';
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const RW = 1000;
-const ROOMS = 10;
+const ROOMS = 15;
 const DOOR_HALF = 74;
 const TRANS_DUR = 0.34;
+/** every boss floor: a big Arena King guards the way down */
+const BOSS_ROOMS = [5, 10, 15];
 
-type EnemyKind = 'skeleton' | 'slime' | 'bat';
+type EnemyKind = 'skeleton' | 'slime' | 'bat' | 'boss';
 type RelicId = 'blade' | 'fury' | 'vigor' | 'leech' | 'reach';
-type RunState = 'playing' | 'relic' | 'over';
+type RunState = 'playing' | 'relic' | 'shop' | 'over';
 type Side = 'left' | 'right' | 'top' | 'bottom';
 
 interface RoomEnemy {
@@ -86,6 +88,25 @@ const RELICS: RelicDef[] = [
   { id: 'reach', name: 'Long Reach', desc: 'Longer, wider slash arc', color: '#60a5fa', max: 3 },
 ];
 
+interface ShopEntry {
+  key: string;
+  /** relic to grant; null = a one-off heal */
+  relic: RelicId | null;
+  name: string;
+  desc: string;
+  base: number;
+  color: string;
+}
+
+/** What the merchant between rooms sells. Prices creep up with each purchase. */
+const SHOP_STOCK: ShopEntry[] = [
+  { key: 'heal', relic: null, name: 'Healing Apple', desc: 'Restore 1 heart right now', base: 6, color: '#fb7185' },
+  { key: 'blade', relic: 'blade', name: 'Heavy Blade', desc: '+1 damage on every slash', base: 12, color: '#f87171' },
+  { key: 'fury', relic: 'fury', name: 'Battle Fury', desc: 'Slash 22% faster', base: 10, color: '#fbbf24' },
+  { key: 'reach', relic: 'reach', name: 'Long Reach', desc: 'Longer, wider slash arc', base: 9, color: '#60a5fa' },
+  { key: 'leech', relic: 'leech', name: 'Vampiric Edge', desc: '30% chance to heal 1 HP on hit', base: 14, color: '#34d399' },
+];
+
 function hash2(i: number, j: number) {
   let n = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0;
   n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -157,6 +178,16 @@ const game: GameModule = {
     let choices: RelicDef[] = [];
     let cardAnim = 0;
     let cardRects: Rect[] = [];
+    // merchant / shop between rooms
+    let merchant: { x: number; y: number } | null = null;
+    let merchantCd = 0;
+    let shopBuys: Record<string, number> = {};
+    let shopRects: Rect[] = [];
+    let shopRows: ShopEntry[] = [];
+    let shopClose: Rect | null = null;
+    let shopT = 0;
+    let shopMsg = '';
+    let shopMsgT = 0;
     let relics: Record<RelicId, number> = { blade: 0, fury: 0, vigor: 0, leech: 0, reach: 0 };
     let joy: { id: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null = null;
     const player = { x: 240, y: 250, vx: 0, vy: 0, r: 38, faceX: 1, faceY: 0 };
@@ -238,6 +269,10 @@ const game: GameModule = {
         r = 27;
         speed = 184;
         ehp = 2;
+      } else if (kind === 'boss') {
+        r = 78;
+        speed = 66;
+        ehp = 16;
       }
       return {
         kind,
@@ -258,6 +293,31 @@ const game: GameModule = {
     }
 
     function buildEnemies(index: number) {
+      if (BOSS_ROOMS.includes(index)) {
+        const tier = BOSS_ROOMS.indexOf(index); // 0, 1, 2
+        const rng = seeded((runSeed + index * 7919) >>> 0);
+        const ex = player.x;
+        const ey = player.y;
+        let bx = RW * 0.5;
+        let by = RH * 0.5;
+        for (let tries = 0; tries < 30; tries++) {
+          bx = 200 + rng() * (RW - 400);
+          by = 160 + rng() * (RH - 320);
+          if (Math.hypot(bx - ex, by - ey) > 380) break;
+        }
+        const b = mkEnemy('boss', bx, by);
+        b.hp = b.maxHp = 12 + tier * 8; // 12 / 20 / 28
+        b.phase = 2.8; // summon timer
+        room.enemies.push(b);
+        for (let i = 0; i < tier + 1; i++) {
+          const a = (i / (tier + 1)) * TAU;
+          const m = mkEnemy(i % 2 === 0 ? 'slime' : 'bat', bx + Math.cos(a) * 150, by + Math.sin(a) * 150);
+          m.hp += tier;
+          m.maxHp = m.hp;
+          room.enemies.push(m);
+        }
+        return;
+      }
       if (index === 1) {
         // deterministic opening room: knight left-center, two monsters to the right
         room.enemies.push(mkEnemy('skeleton', 430, RH * 0.5 - 8));
@@ -293,6 +353,8 @@ const game: GameModule = {
     function loadRoom(index: number, exitSide: Side | null) {
       room = { index, enemies: [], cleared: false };
       chest = null;
+      merchant = null;
+      merchantCd = 0.9;
       slash = null;
       attackCd = 0.12;
       roomT = 0;
@@ -348,7 +410,16 @@ const game: GameModule = {
       if (room.index >= ROOMS) {
         winDelay = 1.0;
       } else {
-        chest = { x: RW * 0.5, y: RH * 0.5, opened: false, t: 0, kind: Math.random() < 0.32 ? 'heart' : 'gold' };
+        const isBoss = BOSS_ROOMS.includes(room.index);
+        chest = { x: RW * 0.5, y: RH * 0.5, opened: false, t: 0, kind: isBoss || Math.random() < 0.32 ? 'heart' : 'gold' };
+        // the merchant sets up shop beside the chest after every cleared room
+        merchant = { x: RW * 0.5 + 190, y: RH * 0.5 };
+        if (isBoss) {
+          const bonus = 12 + BOSS_ROOMS.indexOf(room.index) * 10;
+          runGold += bonus;
+          addText(player.x, player.y - player.r - 30, `BOSS BONUS +${bonus} gold`, '#fde68a', 22);
+          audio.play('success', { gain: 0.16 });
+        }
         if (room.index % 3 === 0) {
           pendingRelic = true;
           relicDelay = 0.62;
@@ -360,10 +431,22 @@ const game: GameModule = {
       if (e.dead) return;
       e.dead = true;
       kills++;
-      const cols = e.kind === 'slime' ? ['#4ade80', '#bbf7d0'] : e.kind === 'bat' ? ['#a78bfa', '#e9d5ff'] : ['#f1f5f9', '#cbd5e1'];
-      burst(e.x, e.y, 18, cols, 270, 5.5);
+      const cols =
+        e.kind === 'slime'
+          ? ['#4ade80', '#bbf7d0']
+          : e.kind === 'bat'
+            ? ['#a78bfa', '#e9d5ff']
+            : e.kind === 'boss'
+              ? ['#c084fc', '#fde047', '#ffffff', '#f472b6']
+              : ['#f1f5f9', '#cbd5e1'];
+      burst(e.x, e.y, e.kind === 'boss' ? 46 : 18, cols, e.kind === 'boss' ? 380 : 270, e.kind === 'boss' ? 7 : 5.5);
       audio.play('pop', { pitch: 0.72 + Math.random() * 0.5, gain: 0.16 });
-      shake = Math.max(shake, 3.5);
+      shake = Math.max(shake, e.kind === 'boss' ? 9 : 3.5);
+      if (e.kind === 'boss') {
+        audio.play('shatter', { pitch: 0.9, gain: 0.2 });
+        api.feel.hitStop(0.1);
+        api.feel.haptic(24);
+      }
       if (room.enemies.every((en) => en.dead)) onRoomCleared();
     }
 
@@ -429,6 +512,80 @@ const game: GameModule = {
       attackCd = Math.min(attackCd, 0.06);
     }
 
+    /* ------------------------------ merchant shop ------------------------------ */
+    function shopCost(e: ShopEntry) {
+      return e.base + (shopBuys[e.key] || 0) * Math.ceil(e.base * 0.4);
+    }
+
+    function openShop() {
+      if (state !== 'playing' || !merchant) return;
+      state = 'shop';
+      shopT = 0;
+      shopMsg = '';
+      shopMsgT = 0;
+      joy = null;
+      keys.clearPressed();
+      shopRows = SHOP_STOCK.filter((e) => {
+        if (e.relic === null) return hp < maxHp;
+        const def = RELICS.find((r) => r.id === e.relic);
+        return !def || relics[e.relic] < def.max;
+      });
+      audio.play('chime', { gain: 0.14 });
+    }
+
+    function closeShop() {
+      if (state !== 'shop') return;
+      state = 'playing';
+      merchantCd = 0.8;
+      audio.play('drop', { pitch: 1.1, gain: 0.1 });
+    }
+
+    function buyShop(i: number) {
+      if (state !== 'shop') return;
+      const e = shopRows[i];
+      if (!e) return;
+      const cost = shopCost(e);
+      if (runGold < cost) {
+        shopMsg = 'Not enough gold';
+        shopMsgT = 1.2;
+        audio.play('error', { pitch: 0.8, gain: 0.12 });
+        return;
+      }
+      if (e.relic === null) {
+        hp = Math.min(maxHp, hp + 1);
+      } else {
+        applyRelic(e.relic);
+      }
+      runGold -= cost;
+      shopBuys[e.key] = (shopBuys[e.key] || 0) + 1;
+      shopMsg = `${e.name} — bought`;
+      shopMsgT = 1.2;
+      audio.play('success', { gain: 0.14 });
+      burst(player.x, player.y, 12, [e.color, '#ffffff'], 190, 5);
+      // sold-out rows disappear (heal when full, relic at max level)
+      shopRows = shopRows.filter((row) => {
+        if (row.relic === null) return hp < maxHp;
+        const def = RELICS.find((r) => r.id === row.relic);
+        return !def || relics[row.relic] < def.max;
+      });
+    }
+
+    /** boss periodically calls a couple of minions while it lives */
+    function bossSummon(b: RoomEnemy) {
+      let alive = 0;
+      for (const e of room.enemies) if (!e.dead && e.kind !== 'boss') alive++;
+      if (alive >= 4) return;
+      for (let i = 0; i < 2; i++) {
+        const a = rand(0, TAU);
+        const m = mkEnemy(i === 0 ? 'slime' : 'bat', b.x + Math.cos(a) * (b.r + 54), b.y + Math.sin(a) * (b.r + 54));
+        m.hp += Math.floor(room.index / 4);
+        m.maxHp = m.hp;
+        room.enemies.push(m);
+      }
+      burst(b.x, b.y, 14, ['#c084fc', '#f0abfc', '#ffffff'], 240, 5.5);
+      audio.play('whoosh', { pitch: 0.7, gain: 0.16 });
+    }
+
     function endRun(won: boolean) {
       if (state === 'over') return;
       win = won;
@@ -479,6 +636,13 @@ const game: GameModule = {
       overT = 0;
       slash = null;
       chest = null;
+      merchant = null;
+      merchantCd = 0;
+      shopBuys = {};
+      shopRows = [];
+      shopT = 0;
+      shopMsg = '';
+      shopMsgT = 0;
       texts = [];
       choices = [];
       cardAnim = 0;
@@ -535,8 +699,9 @@ const game: GameModule = {
         any = true;
         e.hp -= dmg;
         e.hitT = 0.13;
-        e.kx += (dx / d) * 300;
-        e.ky += (dy / d) * 300;
+        const kb = e.kind === 'boss' ? 90 : 300;
+        e.kx += (dx / d) * kb;
+        e.ky += (dy / d) * kb;
         addText(e.x + rand(-10, 10), e.y - e.r - 10, `-${dmg}`, '#fff3b0', 21);
         burst(e.x - (dx / d) * e.r * 0.4, e.y - (dy / d) * e.r * 0.4, 6, ['#fff3b0', '#ffffff', '#a5b4fc'], 240, 4.5);
         if (e.hp <= 0) killEnemy(e);
@@ -625,6 +790,13 @@ const game: GameModule = {
         if (e.dead) continue;
         e.spawnT += dt;
         e.hitT = Math.max(0, e.hitT - dt);
+        if (e.kind === 'boss') {
+          e.phase -= dt;
+          if (e.phase <= 0) {
+            e.phase = 4.6;
+            bossSummon(e);
+          }
+        }
         const edx = player.x - e.x;
         const edy = player.y - e.y;
         const d = Math.hypot(edx, edy) || 1;
@@ -671,7 +843,8 @@ const game: GameModule = {
         const cdx = e.x - player.x;
         const cdy = e.y - player.y;
         if (invuln <= 0 && cdx * cdx + cdy * cdy < rr * rr) {
-          hp--;
+          const hitDmg = e.kind === 'boss' ? 2 : 1;
+          hp -= hitDmg;
           invuln = 0.95;
           hurtFlash = 1;
           shake = Math.max(shake, 8);
@@ -683,7 +856,7 @@ const game: GameModule = {
           e.ky += Math.sin(dir) * 280;
           player.vx -= (cdx / cl) * 260;
           player.vy -= (cdy / cl) * 260;
-          addText(player.x, player.y - player.r - 14, '-1', '#ff6b81', 22);
+          addText(player.x, player.y - player.r - 14, `-${hitDmg}`, '#ff6b81', 22);
           if (hp <= 0) {
             endRun(false);
             return;
@@ -695,6 +868,13 @@ const game: GameModule = {
       if (chest) {
         chest.t += dt;
         if (!chest.opened && Math.hypot(player.x - chest.x, player.y - chest.y) < 66) collectChest();
+      }
+
+      // --- merchant: walk up to open the shop ---
+      merchantCd = Math.max(0, merchantCd - dt);
+      if (merchant && merchantCd <= 0 && Math.hypot(player.x - merchant.x, player.y - merchant.y) < 74) {
+        openShop();
+        return;
       }
 
       // --- doors (open once the room is cleared) ---
@@ -1013,6 +1193,75 @@ const game: GameModule = {
       ctx.restore();
     }
 
+    function drawMerchant(t: number) {
+      if (!merchant) return;
+      const bob = Math.sin(t * 2.2) * 3;
+      const x = merchant.x;
+      const y = merchant.y + bob;
+      const r = 40;
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.beginPath();
+      ctx.ellipse(merchant.x, merchant.y + r * 0.96, r * 0.86, r * 0.3, 0, 0, TAU);
+      ctx.fill();
+      const g = ctx.createRadialGradient(x, y - r * 0.4, 4, x, y - r * 0.4, r * 2);
+      g.addColorStop(0, 'rgba(253,224,71,0.28)');
+      g.addColorStop(1, 'rgba(253,224,71,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y - r * 0.4, r * 2, 0, TAU);
+      ctx.fill();
+      // robe
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 0.9);
+      ctx.quadraticCurveTo(x + r * 0.95, y - r * 0.2, x + r * 0.78, y + r * 0.8);
+      ctx.lineTo(x - r * 0.78, y + r * 0.8);
+      ctx.quadraticCurveTo(x - r * 0.95, y - r * 0.2, x, y - r * 0.9);
+      ctx.closePath();
+      const rg = ctx.createLinearGradient(x, y - r, x, y + r * 0.8);
+      rg.addColorStop(0, '#4c1d95');
+      rg.addColorStop(1, '#1e1b4b');
+      ctx.fillStyle = rg;
+      ctx.fill();
+      ctx.strokeStyle = '#a78bfa';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // hood
+      ctx.beginPath();
+      ctx.arc(x, y - r * 0.72, r * 0.42, 0, TAU);
+      ctx.fillStyle = '#3b1d7a';
+      ctx.fill();
+      ctx.strokeStyle = '#a78bfa';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#12081f';
+      ctx.beginPath();
+      ctx.arc(x, y - r * 0.68, r * 0.28, 0, TAU);
+      ctx.fill();
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(x + s * r * 0.12, y - r * 0.7, r * 0.06, 0, TAU);
+        ctx.fill();
+      }
+      // floating coin sign
+      const sy = y - r * 1.5 + Math.sin(t * 3) * 3;
+      ctx.beginPath();
+      ctx.arc(x, sy, r * 0.3, 0, TAU);
+      ctx.fillStyle = '#fde047';
+      ctx.fill();
+      ctx.strokeStyle = '#a16207';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.font = `800 ${r * 0.36}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$', x, sy + 1);
+      ctx.font = `700 ${r * 0.34}px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.fillText('SHOP', x, y + r * 1.32);
+    }
+
     function drawSlash(t: number) {
       if (!slash) return;
       const prog = clamp(slash.t / 0.26, 0, 1);
@@ -1122,6 +1371,83 @@ const game: GameModule = {
           ctx.fillStyle = '#14351f';
           ctx.beginPath();
           ctx.arc(s * r * 0.34 + ux * r * 0.16, -r * 0.03 + uy * r * 0.16, r * 0.12, 0, TAU);
+          ctx.fill();
+        }
+      } else if (e.kind === 'boss') {
+        // ---- Arena King: crowned demon boss ----
+        ctx.rotate(Math.sin(t * 3 + e.wob) * 0.04);
+        // threat aura
+        const aura = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.55);
+        aura.addColorStop(0, 'rgba(192,132,252,0.34)');
+        aura.addColorStop(1, 'rgba(192,132,252,0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.55, 0, TAU);
+        ctx.fill();
+        // horns
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(s * r * 0.66, -r * 0.56);
+          ctx.quadraticCurveTo(s * r * 1.2, -r * 1.3, s * r * 0.34, -r * 1.02);
+          ctx.closePath();
+          ctx.fillStyle = '#fbbf24';
+          ctx.fill();
+          ctx.strokeStyle = '#7c2d12';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
+        // body
+        const bg = ctx.createRadialGradient(-r * 0.3, -r * 0.36, r * 0.12, 0, 0, r * 1.06);
+        bg.addColorStop(0, e.hitT > 0 ? '#ffffff' : '#c084fc');
+        bg.addColorStop(0.55, e.hitT > 0 ? '#f3e8ff' : '#7c2dd6');
+        bg.addColorStop(1, '#2e0a5c');
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TAU);
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.strokeStyle = '#2a0b52';
+        ctx.lineWidth = 6;
+        ctx.stroke();
+        // crown
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.58, -r * 0.84);
+        ctx.lineTo(-r * 0.44, -r * 1.22);
+        ctx.lineTo(-r * 0.2, -r * 0.94);
+        ctx.lineTo(0, -r * 1.34);
+        ctx.lineTo(r * 0.2, -r * 0.94);
+        ctx.lineTo(r * 0.44, -r * 1.22);
+        ctx.lineTo(r * 0.58, -r * 0.84);
+        ctx.closePath();
+        ctx.fillStyle = '#fde047';
+        ctx.fill();
+        ctx.strokeStyle = '#a16207';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        // eyes
+        for (const s of [-1, 1]) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(s * r * 0.35, -r * 0.08, r * 0.23, r * 0.19, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = '#dc2626';
+          ctx.beginPath();
+          ctx.arc(s * r * 0.35 + ux * r * 0.08, -r * 0.08 + uy * r * 0.08, r * 0.1, 0, TAU);
+          ctx.fill();
+        }
+        // jagged mouth
+        ctx.beginPath();
+        ctx.arc(0, r * 0.2, r * 0.42, 0.16 * Math.PI, 0.84 * Math.PI);
+        ctx.closePath();
+        ctx.fillStyle = '#2a0b42';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        for (let i = -1; i <= 1; i++) {
+          const fx = i * r * 0.26;
+          ctx.beginPath();
+          ctx.moveTo(fx - r * 0.09, r * 0.34);
+          ctx.lineTo(fx, r * 0.56);
+          ctx.lineTo(fx + r * 0.09, r * 0.34);
+          ctx.closePath();
           ctx.fill();
         }
       } else {
@@ -1340,6 +1666,7 @@ const game: GameModule = {
       ctx.scale(sc, sc);
       drawFloor();
       drawChest(t);
+      drawMerchant(t);
       for (const e of room.enemies) if (!e.dead) drawEnemy(e, t);
       drawKnight(t);
       drawSlash(t);
@@ -1358,7 +1685,10 @@ const game: GameModule = {
 
       if (roomT < 1.3 && state !== 'over') {
         const a = clamp(roomT / 0.18, 0, 1) * clamp((1.3 - roomT) / 0.5, 0, 1);
-        const cap = `ROOM ${room.index}${room.index === ROOMS ? ' — LAST ROOM' : ''}`;
+        const isBossRoom = BOSS_ROOMS.includes(room.index);
+        const cap = isBossRoom
+          ? `ROOM ${room.index} — BOSS${room.index === ROOMS ? ' · FINAL' : ''}`
+          : `ROOM ${room.index}${room.index === ROOMS ? ' — LAST ROOM' : ''}`;
         ctx.save();
         ctx.globalAlpha = a * 0.88;
         ctx.textAlign = 'center';
@@ -1366,7 +1696,7 @@ const game: GameModule = {
         ctx.font = `800 ${Math.round(24 * S)}px ${FONT}`;
         ctx.fillStyle = 'rgba(10,6,22,0.85)';
         ctx.fillText(cap, w / 2 + 2, fy0 + fh * 0.15 + 2);
-        ctx.fillStyle = '#e0e7ff';
+        ctx.fillStyle = isBossRoom ? '#fca5a5' : '#e0e7ff';
         ctx.fillText(cap, w / 2, fy0 + fh * 0.15);
         ctx.restore();
       }
@@ -1758,6 +2088,119 @@ const game: GameModule = {
       for (let i = 0; i < choices.length && i < rects.length; i++) drawCard(choices[i], rects[i], i, k);
     }
 
+    function drawShop() {
+      const w = lw;
+      const h = lh;
+      const k = easeOutCubic(clamp(shopT / 0.2, 0, 1));
+      ctx.fillStyle = `rgba(8,4,18,${0.74 * k})`;
+      ctx.fillRect(0, 0, w, h);
+      const n = shopRows.length;
+      const gap = 10;
+      const cw = Math.min(470, w - 40);
+      const ch = Math.min(64, (h * 0.6) / Math.max(1, n) - gap);
+      const totalH = n * ch + Math.max(0, n - 1) * gap;
+      const x0 = (w - cw) / 2;
+      const y0 = h * 0.5 - totalH / 2 + 14;
+      const titleSize = clamp(Math.min(w, h) * 0.05, 14, 22);
+
+      ctx.save();
+      ctx.globalAlpha = k;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fde68a';
+      ctx.font = `800 ${titleSize}px ${FONT}`;
+      ctx.fillText('MERCHANT', w / 2, y0 - titleSize * 2.0);
+      ctx.font = `700 ${titleSize * 0.66}px ${FONT}`;
+      ctx.fillText(`Gold: ${runGold}`, w / 2, y0 - titleSize * 1.05);
+      if (!n) {
+        ctx.fillStyle = '#cbbcf5';
+        ctx.font = `600 ${titleSize * 0.55}px ${FONT}`;
+        ctx.fillText('Sold out — come back after the next room', w / 2, h * 0.5);
+      }
+      ctx.restore();
+
+      const rects: Rect[] = [];
+      for (let i = 0; i < n; i++) {
+        const r: Rect = { x: x0, y: y0 + i * (ch + gap), w: cw, h: ch, row: true };
+        rects.push(r);
+        const e = shopRows[i];
+        const cost = shopCost(e);
+        const afford = runGold >= cost;
+        const hover = pointer.hoverX >= r.x && pointer.hoverX <= r.x + r.w && pointer.hoverY >= r.y && pointer.hoverY <= r.y + r.h;
+        ctx.save();
+        ctx.globalAlpha = k;
+        const cg = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+        cg.addColorStop(0, hover && afford ? '#2c2158' : '#1d1540');
+        cg.addColorStop(1, '#110b28');
+        roundRectPath(ctx, r.x, r.y, r.w, r.h, 16);
+        ctx.fillStyle = cg;
+        ctx.fill();
+        ctx.strokeStyle = afford ? hexToRgba(e.color, hover ? 1 : 0.6) : 'rgba(255,255,255,0.15)';
+        ctx.lineWidth = hover && afford ? 2.5 : 1.6;
+        ctx.stroke();
+
+        ctx.globalAlpha = k * (afford ? 1 : 0.5);
+        const iconR = Math.min(r.h * 0.34, 21);
+        const icX = r.x + 16 + iconR;
+        const cy = r.y + r.h / 2;
+        drawRelicIcon(
+          { id: (e.relic ?? 'vigor') as RelicId, name: e.name, desc: e.desc, color: e.color, max: 99 },
+          icX,
+          cy,
+          iconR,
+          e.color,
+        );
+        const tx = icX + iconR + 14;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 ${clamp(r.h * 0.27, 12, 15.5)}px ${FONT}`;
+        ctx.fillText(e.name, tx, cy - r.h * 0.17);
+        ctx.fillStyle = '#cbbcf5';
+        ctx.font = `500 ${clamp(r.h * 0.2, 9.5, 11.5)}px ${FONT}`;
+        ctx.fillText(e.desc, tx, cy + r.h * 0.2);
+        // price pill
+        const pw = 66;
+        const px = r.x + r.w - pw - 12;
+        roundRectPath(ctx, px, cy - 12, pw, 24, 12);
+        ctx.fillStyle = afford ? 'rgba(253,224,71,0.92)' : 'rgba(255,255,255,0.12)';
+        ctx.fill();
+        ctx.fillStyle = afford ? '#3b2a00' : '#a1a1aa';
+        ctx.textAlign = 'center';
+        ctx.font = `800 12.5px ${FONT}`;
+        ctx.fillText(`${cost} g`, px + pw / 2, cy + 0.5);
+        ctx.restore();
+      }
+      shopRects = rects;
+
+      // leave button
+      const bw = Math.min(170, w * 0.55);
+      const bh = 38;
+      const br: Rect = { x: w / 2 - bw / 2, y: Math.min(h - bh - 12, y0 + totalH + 14), w: bw, h: bh, row: false };
+      shopClose = br;
+      const hovC = pointer.hoverX >= br.x && pointer.hoverX <= br.x + br.w && pointer.hoverY >= br.y && pointer.hoverY <= br.y + br.h;
+      ctx.save();
+      ctx.globalAlpha = k;
+      roundRectPath(ctx, br.x, br.y, br.w, br.h, bh / 2);
+      ctx.fillStyle = hovC ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.1)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 13.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Leave the shop', br.x + br.w / 2, br.y + br.h / 2 + 0.5);
+      if (shopMsgT > 0) {
+        ctx.globalAlpha = k * clamp(shopMsgT / 0.3, 0, 1);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = `700 13px ${FONT}`;
+        ctx.fillText(shopMsg, w / 2, br.y - 16);
+      }
+      ctx.restore();
+    }
+
     // ---------- input ----------
     pointer.onDown = (p) => {
       if (state === 'relic') {
@@ -1768,6 +2211,18 @@ const game: GameModule = {
             return;
           }
         }
+        return;
+      }
+      if (state === 'shop') {
+        for (let i = 0; i < shopRects.length && i < shopRows.length; i++) {
+          const r = shopRects[i];
+          if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+            buyShop(i);
+            return;
+          }
+        }
+        const c = shopClose;
+        if (c && p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) closeShop();
         return;
       }
       if (state === 'over') {
@@ -1806,6 +2261,16 @@ const game: GameModule = {
             break;
           }
         }
+      } else if (state === 'shop') {
+        shopT += dt;
+        shopMsgT = Math.max(0, shopMsgT - dt);
+        for (let i = 0; i < 5; i++) {
+          if (keys.consume(`Digit${i + 1}`, `Numpad${i + 1}`)) {
+            buyShop(i);
+            break;
+          }
+        }
+        if (keys.consume('Escape', 'Space', 'Enter')) closeShop();
       } else if (state === 'over' && overT > 0.25) {
         if (keys.consume('Space', 'Enter', 'KeyR')) startRun();
       }
@@ -1815,6 +2280,8 @@ const game: GameModule = {
         fx.update(dt);
       } else if (state === 'relic') {
         cardAnim += dt;
+        fx.update(dt * 0.3);
+      } else if (state === 'shop') {
         fx.update(dt * 0.3);
       } else {
         overT += dt;
@@ -1839,6 +2306,7 @@ const game: GameModule = {
       drawWorld(t);
       drawHud(t);
       if (state === 'relic') drawRelic();
+      else if (state === 'shop') drawShop();
       else if (state === 'over') drawOver(t);
     });
 

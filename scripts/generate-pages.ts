@@ -219,6 +219,7 @@ for (const g of games) {
     <div class="stage-bar">
       <button class="btn btn--ghost btn--sm" id="btn-restart" type="button">${glyphSvg('restart', { size: 15 })} Restart</button>
       <button class="btn btn--ghost btn--sm" id="btn-sound" type="button" aria-pressed="true"><span class="ico-sound-on">${glyphSvg('sound', { size: 15 })}</span><span class="ico-sound-off">${glyphSvg('mute', { size: 15 })}</span><span id="btn-sound-label">Sound on</span></button>
+      <label class="vol"><input type="range" id="volume" min="0" max="100" step="1" value="80" aria-label="Volume" /><span id="volume-val">80</span></label>
       <button class="btn btn--ghost btn--sm" id="btn-fullscreen" type="button">${glyphSvg('fullscreen', { size: 15 })} Fullscreen</button>
       <button class="btn btn--ghost btn--sm" id="btn-share" type="button">${glyphSvg('share', { size: 15 })} Share</button>
     </div>
