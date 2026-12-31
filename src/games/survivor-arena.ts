@@ -312,6 +312,8 @@ const game: GameModule = {
       if (e.kind === 'boss') {
         burst(e.x, e.y, 64, [col.base, col.light, '#ffffff', '#fbbf24'], 340, 6);
         shake = Math.max(shake, 14);
+        api.feel.hitStop(0.12);
+        api.feel.haptic(26);
         audio.play('shatter', { gain: 0.32 });
         if (boss === e) boss = null;
         for (let i = 0; i < 10; i++) dropGem(e.x + rand(-26, 26), e.y + rand(-26, 26), e.xp);

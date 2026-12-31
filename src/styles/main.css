@@ -1744,3 +1744,13 @@ html.clip-mode .stage-wrap {
 html.clip-mode .hint {
   bottom: 24px;
 }
+
+/* Safe-area insets for notched phones (viewport-fit=cover is set in the layout) */
+@supports (padding: max(0px)) {
+  body {
+    padding-left: max(0px, env(safe-area-inset-left));
+    padding-right: max(0px, env(safe-area-inset-right));
+    padding-bottom: max(0px, env(safe-area-inset-bottom));
+  }
+}
+

@@ -335,6 +335,8 @@ const game: GameModule = {
       parts.burst(p.x, p.y, { count: 20, colors: ['#8ee05a', '#5cc93a', '#d8ffb8', '#ffffff', '#2f8f22'], speed: 260 * unit, life: 0.75, size: 5 * unit, gravity: 760, drag: 0.98 });
       addFloat(p.x, p.y - p.r * 1.2, '+500', '#b6ff7a', 1.0);
       shake = Math.max(shake, 0.6);
+      api.feel.hitStop(0.06);
+      api.feel.haptic(18);
       updateScoreValue();
       if (alivePigs() === 0 && state !== 'clear') clearLevel();
     }

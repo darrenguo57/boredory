@@ -272,6 +272,8 @@ const game: GameModule = {
       const s = slots[i];
       if (s) dust(s.x, s.y, api.reducedMotion ? 3 : 8);
       shake = Math.min(6, shake + 2.2);
+      api.feel.hitStop(0.06);
+      api.feel.haptic(16);
     }
 
     function hitRect(x: number, y: number, r: { x: number; y: number; w: number; h: number }) {

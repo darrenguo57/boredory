@@ -588,6 +588,8 @@ const game: GameModule = {
       comboPop = 1;
       slashFlash = 1;
       if (!api.reducedMotion) shake = 1;
+      api.feel.hitStop(0.05);
+      api.feel.haptic(14);
 
       // crunch + thud; pitch climbs a little with the combo
       const p = 1 + Math.min(combo, 8) * 0.045;

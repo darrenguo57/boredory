@@ -301,6 +301,8 @@ const game: GameModule = {
         state = 'over';
         overT = 0;
         shake = 1;
+        api.feel.hitStop(0.08);
+        api.feel.haptic(22);
         audio.play('thud', { pitch: 1, gain: 0.2 });
       }
     }

@@ -34,3 +34,6 @@ qa-report/
 /public/ads.txt
 /public/manifest.webmanifest
 /public/og-default.png
+
+# installed agent skills (local tooling)
+.agents/

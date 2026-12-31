@@ -533,6 +533,8 @@ const game: GameModule = {
       audio.play('error', { pitch: 0.85 });
       audio.play('thud', { pitch: 0.9 });
       shake = 1;
+      api.feel.hitStop(0.07);
+      api.feel.haptic(22);
       newBest = score > best;
       if (newBest) {
         best = score;

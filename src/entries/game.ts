@@ -7,6 +7,7 @@ import { Sfx } from '../lib/audio';
 import { store } from '../lib/storage';
 import { palette } from '../lib/palette';
 import { clamp } from '../lib/math';
+import { Feel } from '../lib/feel';
 import type { GameApi } from '../games/types';
 
 const body = document.body;
@@ -125,10 +126,20 @@ async function mountGame() {
   let frameCb: (dt: number, t: number) => void = () => {};
   const cleanups: (() => void)[] = [];
 
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const feel = new Feel({ reducedMotion });
+
   const stage = new Stage(canvas, stageWrap, {
     onFrame: (dt, t) => {
       qaState.frames++;
-      frameCb(dt, t);
+      feel.setViewport(stage.width, stage.height);
+      feel.tick(dt);
+      const ctx = stage.ctx;
+      ctx.save();
+      ctx.translate(feel.shakeX, feel.shakeY);
+      frameCb(dt * feel.timeScale, t);
+      ctx.restore();
+      feel.drawFlash(ctx, stage.width, stage.height);
     },
   });
   const pointer = new Pointer(canvas);
@@ -147,8 +158,6 @@ async function mountGame() {
     window.removeEventListener('keydown', markInput, true);
   });
 
-  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-
   const api: GameApi = {
     canvas,
     ctx: stage.ctx,
@@ -157,6 +166,7 @@ async function mountGame() {
     pointer,
     keys,
     audio,
+    feel,
     storage: store,
     palette: () => palette(accent),
     reducedMotion,

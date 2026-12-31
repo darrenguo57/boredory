@@ -156,6 +156,8 @@ const game: GameModule = {
       goalX = side === 'cpu' ? rk.x + goalDepth * 1.1 : rk.x + rk.w - goalDepth * 1.1;
       flash = 1;
       if (!api.reducedMotion) shake = 0.85;
+      api.feel.hitStop(0.06);
+      api.feel.haptic(18);
       updateScoreBadge();
       const cols = side === 'player' ? ['#5ac8fa', '#ffffff', '#a8e8ff'] : ['#ff9f5a', '#ffffff', '#ffd0a8'];
       const reduced = api.reducedMotion;

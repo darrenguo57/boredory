@@ -149,6 +149,8 @@ const game: GameModule = {
       diedDir = theta >= 0 ? 1 : -1;
       flash = 1;
       if (!api.reducedMotion) shake = 1;
+      api.feel.hitStop(0.08);
+      api.feel.haptic(24);
       audio.play('thud', { pitch: 0.85, gain: 0.32 });
       audio.play('error', { pitch: 0.7, gain: 0.1 });
       parts.burst(vx + diedDir * charH * 0.24, lh * 0.86, {

@@ -560,6 +560,8 @@ const game: GameModule = {
       best = storage.best('hydraulic-press:best', crushed);
       api.setScore('Crushed', crushed, best ? best : undefined);
       shake = api.reducedMotion ? 0 : 1;
+      api.feel.hitStop(0.11);
+      api.feel.haptic(24);
       flash = 1;
       splatAlpha = 1;
       splatItem = cur;

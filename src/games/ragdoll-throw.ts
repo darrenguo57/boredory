@@ -229,6 +229,8 @@ const game: GameModule = {
         });
       }
       shake = Math.min(8, shake + 1.2 + k * 3.6);
+      if (k > 0.6) api.feel.hitStop(0.05);
+      api.feel.haptic(Math.min(24, 8 + k * 16));
       dizzy = 1.5;
       floats.push({ x: pt.x, y: pt.y - base * 0.05, text: k > 0.6 ? 'BONK!' : 'bonk', t: 0, big: k > 0.6 });
       if (floats.length > 6) floats.shift();

@@ -355,6 +355,8 @@ const game: GameModule = {
       addFloat(o.x, o.y - 0.05 * h, pen > 0 ? `-${pen}` : 'BOOM!', '#ff5a4f', 1.15);
       shake = 1;
       flash = 1;
+      api.feel.hitStop(0.08);
+      api.feel.haptic(22);
       updateHud();
     }
 

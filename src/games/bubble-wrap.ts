@@ -65,6 +65,7 @@ const game: GameModule = {
           poppedCount++;
           if (!startedAt) startedAt = time;
           audio.play('pop', { pitch: 0.8 + (b.cy / Math.max(1, layoutH)) * 0.7 + rand(-0.05, 0.05) });
+          api.feel.haptic(5);
           api.setScore('Popped', `${poppedCount} / ${COLS * ROWS}`, best ? `${best.toFixed(1)}s` : undefined);
           if (poppedCount === bubbles.length && !finished) {
             finished = true;

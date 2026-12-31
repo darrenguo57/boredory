@@ -3,6 +3,7 @@ import type { Pointer, Keys } from '../lib/input';
 import type { Sfx } from '../lib/audio';
 import type { Store } from '../lib/storage';
 import type { Palette } from '../lib/palette';
+import type { Feel } from '../lib/feel';
 
 export interface GameApi {
   canvas: HTMLCanvasElement;
@@ -13,6 +14,8 @@ export interface GameApi {
   pointer: Pointer;
   keys: Keys;
   audio: Sfx;
+  /** shared juice layer: trauma shake, hit-stop, flash, haptics */
+  feel: Feel;
   storage: Store;
   palette: () => Palette;
   /** floating hint shown until the first interaction fades it out */

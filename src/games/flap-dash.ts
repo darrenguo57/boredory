@@ -251,6 +251,8 @@ const game: GameModule = {
       deadT = 0;
       shake = 1;
       flash = 1;
+      api.feel.hitStop(0.09);
+      api.feel.haptic(24);
       audio.play('thud', { pitch: 0.95 });
       audio.play('error', { pitch: 0.8, gain: 0.1 });
       parts.burst(birdX, bird.y, {

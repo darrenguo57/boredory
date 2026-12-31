@@ -754,6 +754,7 @@ const game: GameModule = {
         shape: 'spark',
       });
       audio.play('slice', { pitch: 0.85 + rand(0, 0.35) });
+      api.feel.haptic(6);
       if (phase !== 'playing') return;
       let pts = 10;
       strokeSlices++;

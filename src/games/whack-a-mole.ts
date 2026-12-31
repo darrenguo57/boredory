@@ -178,6 +178,8 @@ const game: GameModule = {
         stunT = 0.6;
         if (!reduced) shake = 1;
         redFlash = 1;
+        api.feel.hitStop(0.09);
+        api.feel.haptic(24);
         audio.play('error', { pitch: 0.7, gain: 0.2 });
         audio.play('thud', { pitch: 0.7, gain: 0.3 });
         parts.burst(hx, hy, {
@@ -205,6 +207,8 @@ const game: GameModule = {
         score += 30;
         if (!reduced) shake = Math.max(shake, 0.32);
         whiteFlash = 0.5;
+        api.feel.hitStop(0.05);
+        api.feel.haptic(14);
         audio.play('thud', { pitch: 1.3, gain: 0.28 });
         audio.play('chime', { pitch: 1.25, gain: 0.22 });
         parts.burst(hx, hy, {
@@ -231,6 +235,7 @@ const game: GameModule = {
       } else {
         score += 10;
         if (!reduced) shake = Math.max(shake, 0.2);
+        api.feel.haptic(8);
         audio.play('thud', { pitch: 1.05, gain: 0.3 });
         audio.play('pop', { pitch: 0.62, gain: 0.18 });
         parts.burst(hx, hy, {

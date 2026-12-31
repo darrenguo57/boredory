@@ -239,6 +239,8 @@ const game: GameModule = {
       const py = p.y;
       if (isSpring) {
         p.springT = 1;
+        api.feel.hitStop(0.045);
+        api.feel.haptic(14);
         audio.play('boing', { pitch: 1.45, gain: 0.24 });
         audio.play('drop', { pitch: 1.4, gain: 0.12 });
         parts.burst(px, py - platH, {

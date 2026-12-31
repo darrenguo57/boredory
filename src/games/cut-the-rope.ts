@@ -209,6 +209,8 @@ const game: GameModule = {
       audio.play('success');
       audio.play('bell', { gain: 0.16 });
       shake = Math.max(shake, 4);
+      api.feel.hitStop(0.06);
+      api.feel.haptic(16);
       particles.burst(mouth.x, mouth.y, {
         count: 36,
         colors: ['#ff375f', '#ffd60a', '#30d158', '#0a84ff', '#bf5af2', '#ffffff'],

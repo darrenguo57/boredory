@@ -317,6 +317,8 @@ const game: GameModule = {
         wrongTile = idx;
         wrongT = 0;
         shake = 1;
+        api.feel.hitStop(0.05);
+        api.feel.haptic(16);
         timeLeft = Math.max(0, timeLeft - 3);
         floaters.push({ x: p.x, y: p.y - 12, text: '-3s', t: 0, color: '#ff5b52' });
         audio.play('error', { pitch: 0.9, gain: 0.13 });

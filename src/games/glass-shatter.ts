@@ -349,6 +349,8 @@ const game: GameModule = {
         storage.set('glass-shatter:best', best);
       }
       updateScore();
+      api.feel.hitStop(0.12);
+      api.feel.haptic(26);
       audio.play('shatter', { pitch: 1 + rand(-0.06, 0.06), gain: 0.34 });
       audio.noise({ freq: 900, q: 0.6, dur: 0.36, gain: 0.16, type: 'lowpass', delay: 0.02 });
       audio.play('thud', { pitch: 1.1, gain: 0.2 });

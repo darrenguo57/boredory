@@ -167,6 +167,8 @@ const game: GameModule = {
       state = 'dead';
       deadT = 0;
       shake = 1;
+      api.feel.hitStop(0.09);
+      api.feel.haptic(24);
       stepT = 1 / speed; // freeze the interpolation at the last cell
       const p = cellPx(cells[0]);
       parts.burst(p.x, p.y, {
