@@ -60,53 +60,78 @@ function makeCracks(seed: number): Crack[] {
 
 /* --------------------------- procedural item art -------------------------- */
 function drawMelon(c: CanvasRenderingContext2D, IW: number, IH: number) {
-  const rx = IW * 0.41;
-  const ry = IH * 0.5;
-  const cy = -ry - IH * 0.01;
-  // stem
-  c.strokeStyle = '#3f6b2a';
-  c.lineWidth = Math.max(2, rx * 0.07);
+  // realistic watermelon: slightly tall oval, stem with curly tendril,
+  // wavy dark-green stripes, pale bloom, glossy highlight.
+  const rx = IW * 0.4;
+  const ry = IH * 0.46;
+  const cy = -ry - IH * 0.02;
+
+  // curly tendril
+  c.strokeStyle = '#4d7a35';
+  c.lineWidth = Math.max(2, rx * 0.06);
   c.lineCap = 'round';
   c.beginPath();
-  c.moveTo(rx * 0.08, cy - ry * 0.96);
-  c.quadraticCurveTo(rx * 0.16, cy - ry * 1.14, rx * 0.3, cy - ry * 1.1);
+  c.moveTo(0, cy - ry * 0.98);
+  c.quadraticCurveTo(rx * 0.25, cy - ry * 1.25, rx * 0.45, cy - ry * 1.05);
+  c.quadraticCurveTo(rx * 0.62, cy - ry * 0.92, rx * 0.42, cy - ry * 0.82);
+  c.stroke();
+  // stem nub
+  c.strokeStyle = '#3a5e28';
+  c.lineWidth = Math.max(2.4, rx * 0.08);
+  c.beginPath();
+  c.moveTo(0, cy - ry * 0.98);
+  c.lineTo(rx * 0.04, cy - ry * 1.12);
   c.stroke();
 
   c.save();
   c.translate(0, cy);
-  c.scale(1, ry / rx);
-  const g = c.createRadialGradient(-rx * 0.32, -rx * 0.42, rx * 0.08, 0, 0, rx);
-  g.addColorStop(0, '#9be072');
-  g.addColorStop(0.45, '#4caf50');
-  g.addColorStop(0.85, '#2b8a45');
-  g.addColorStop(1, '#155c33');
+
+  // base rind: bright melon green
+  const g = c.createRadialGradient(-rx * 0.3, -ry * 0.35, rx * 0.1, 0, 0, Math.max(rx, ry) * 1.05);
+  g.addColorStop(0, '#7ec850');
+  g.addColorStop(0.55, '#3f9e3a');
+  g.addColorStop(1, '#237028');
   c.fillStyle = g;
   c.beginPath();
-  c.arc(0, 0, rx, 0, TAU);
+  c.ellipse(0, 0, rx, ry, 0, 0, TAU);
   c.fill();
-  // stripes
+
+  // clip for stripes
   c.save();
   c.beginPath();
-  c.arc(0, 0, rx, 0, TAU);
+  c.ellipse(0, 0, rx, ry, 0, 0, TAU);
   c.clip();
-  c.strokeStyle = 'rgba(14, 78, 40, 0.82)';
-  c.lineWidth = rx * 0.12;
+
+  // wavy dark stripes (alternating sine bands)
+  c.strokeStyle = 'rgba(16, 84, 36, 0.9)';
+  c.lineWidth = rx * 0.16;
+  c.lineCap = 'round';
   for (let i = -3; i <= 3; i++) {
-    const bx = i * rx * 0.29;
+    const bx = i * rx * 0.32;
     c.beginPath();
-    c.moveTo(bx - rx * 0.06, -rx * 1.06);
-    c.quadraticCurveTo(bx + i * rx * 0.1 + rx * 0.04, 0, bx - rx * 0.06, rx * 1.06);
+    c.moveTo(bx, -ry * 1.15);
+    c.bezierCurveTo(bx + rx * 0.18, -ry * 0.5, bx - rx * 0.18, ry * 0.5, bx + rx * 0.05, ry * 1.15);
     c.stroke();
   }
-  // top sheen
-  const sh = c.createRadialGradient(-rx * 0.36, -rx * 0.46, rx * 0.02, -rx * 0.2, -rx * 0.3, rx * 0.7);
-  sh.addColorStop(0, 'rgba(255,255,255,0.55)');
-  sh.addColorStop(0.5, 'rgba(255,255,255,0.12)');
+
+  // pale waxy bloom (light overlay)
+  const bloom = c.createLinearGradient(0, -ry, 0, ry);
+  bloom.addColorStop(0, 'rgba(230,255,220,0.28)');
+  bloom.addColorStop(0.5, 'rgba(230,255,220,0.05)');
+  bloom.addColorStop(1, 'rgba(10,50,20,0.18)');
+  c.fillStyle = bloom;
+  c.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+  // glossy top-left highlight
+  const sh = c.createRadialGradient(-rx * 0.4, -ry * 0.5, rx * 0.02, -rx * 0.25, -ry * 0.3, rx * 0.7);
+  sh.addColorStop(0, 'rgba(255,255,255,0.6)');
+  sh.addColorStop(0.5, 'rgba(255,255,255,0.15)');
   sh.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = sh;
   c.beginPath();
-  c.arc(0, 0, rx, 0, TAU);
+  c.ellipse(-rx * 0.25, -ry * 0.3, rx * 0.5, ry * 0.32, -0.4, 0, TAU);
   c.fill();
+
   c.restore();
   c.restore();
 }
@@ -351,32 +376,9 @@ function drawItem(type: number, c: CanvasRenderingContext2D, IW: number, IH: num
   else if (type === 1) drawCan(c, IW, IH);
   else if (type === 2) drawToyCar(c, IW, IH);
   else drawBlock(c, IW, IH);
-
-  /* studio-style lighting pass: warm key light top-left, cool rim bottom-right,
-     plus contact darkening at the base so the object reads as 3D rather than flat */
-  c.save();
-  c.globalCompositeOperation = 'source-atop';
-  const light = c.createLinearGradient(-IW * 0.5, -IH * 3, IW * 0.5, 0);
-  light.addColorStop(0, 'rgba(255, 250, 235, 0.30)');
-  light.addColorStop(0.4, 'rgba(255, 255, 255, 0.02)');
-  light.addColorStop(0.72, 'rgba(0, 0, 0, 0.10)');
-  light.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
-  c.fillStyle = light;
-  c.fillRect(-IW, -IH * 3, IW * 2, IH * 3);
-  // cool bounce light from the machine shell
-  const bounce = c.createLinearGradient(0, -IH * 0.55, 0, 0);
-  bounce.addColorStop(0, 'rgba(120, 170, 235, 0)');
-  bounce.addColorStop(1, 'rgba(120, 170, 235, 0.16)');
-  c.fillStyle = bounce;
-  c.fillRect(-IW, -IH * 0.55, IW * 2, IH * 0.55);
-  // specular sheen streak
-  const sheen = c.createLinearGradient(-IW * 0.42, -IH * 3, -IW * 0.1, 0);
-  sheen.addColorStop(0, 'rgba(255,255,255,0)');
-  sheen.addColorStop(0.5, 'rgba(255,255,255,0.22)');
-  sheen.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = sheen;
-  c.fillRect(-IW, -IH * 3, IW * 2, IH * 3);
-  c.restore();
+  // NOTE: no global lighting pass here — a source-atop fillRect over a large area
+  // tints everything behind the item (the machine bed), showing as a visible rectangle.
+  // Volume is already baked into each item's own radial gradients.
 
   if (cracksOn && k > 0.2) {
     const a = clamp((k - 0.2) / 0.5, 0, 1);

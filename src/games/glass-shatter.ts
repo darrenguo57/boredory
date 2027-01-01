@@ -385,20 +385,9 @@ const game: GameModule = {
       const hx = clamp(x, pane.x + 6, pane.x + pane.w - 6);
       const hy = clamp(y, pane.y + 6, pane.y + pane.h - 6);
 
-      // Overlap guard: refuse a hit that would pile onto an existing crack web
-      // (spacing ≈ 0.78 × web radius keeps the overlap well below 80%).
-      for (let i = 0; i < hitCores.length; i++) {
-        const c = hitCores[i];
-        const d = Math.hypot(c.x - hx, c.y - hy);
-        if (d < crackRadii[i] * MIN_CRACK_SEPARATION) {
-          rejectT = 0.6;
-          rejectAt = { x: hx, y: hy };
-          audio.play('error', { pitch: 1, gain: 0.1 });
-          api.hint('Too close to an existing crack — hit a fresh spot');
-          return;
-        }
-      }
-
+      // Every hit lands — the web branches outward naturally, so overlapping taps
+      // just extend the crack network instead of being rejected. This removes the
+      // frustrating "too close" wall on a small pane.
       hitsCount++;
       const webR = addCrackWeb(hx, hy);
       hitCores.push({ x: hx, y: hy });
@@ -422,7 +411,7 @@ const game: GameModule = {
         shatter(hx, hy);
       } else {
         const left = HITS_TO_SMASH - hitsCount;
-        api.hint(`Crack ${hitsCount}/${HITS_TO_SMASH} — ${left} more hit${left > 1 ? 's' : ''} to break it`);
+        api.hint(`Crack ${hitsCount}/${HITS_TO_SMASH} — ${left} more tap${left > 1 ? 's' : ''} to break it`);
       }
     }
 
@@ -870,7 +859,7 @@ const game: GameModule = {
 
     updateScore();
     api.setProgress(null);
-    api.hint('Click the glass — 3 well-spaced hits break it');
+    api.hint('Click the glass — 3 taps smash it');
 
     return {
       destroy() {

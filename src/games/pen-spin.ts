@@ -75,7 +75,7 @@ const game: GameModule = {
       cx = w / 2;
       L = clamp(Math.min(w * 0.62, h * 0.66), 140, 332);
       pr = L * 0.036;
-      fingerW = L * 0.27;
+      fingerW = L * 0.26;
       cy = clamp(h * 0.46, L * 0.62, h - fingerW * 1.15);
     }
 
@@ -286,138 +286,139 @@ const game: GameModule = {
     function drawFinger(t: number) {
       const fw = fingerW;
       const bottom = layoutH + 24;
-      const r = fw / 2;
-      const tipY = cy - fw * 0.04;
       const active = holding || state === 'spinning';
 
-      /* ---------- curled knuckles peeking from behind the fingertip ---------- */
-      for (const s of [-1, 1]) {
-        const kx = cx + s * fw * 0.66;
-        const ky = cy + fw * 0.86;
-        if (ky > layoutH + fw) continue;
-        const kg = ctx.createLinearGradient(kx - fw * 0.3, 0, kx + fw * 0.3, 0);
-        kg.addColorStop(0, '#8d5a3a');
-        kg.addColorStop(0.45, '#c98d64');
-        kg.addColorStop(1, '#7d4d31');
-        ctx.fillStyle = kg;
-        roundRectPath(ctx, kx - fw * 0.26, ky - fw * 0.3, fw * 0.52, bottom - ky + fw * 0.4, fw * 0.26);
-        ctx.fill();
-      }
+      /* ---------- plump tapered finger with knuckle bulge and round tip ----------
+         cy is the fingertip center (the pivot the pen rests on). The finger
+         hangs down from cy toward bottom, with:
+           tip (at cy)            : 0.95 r rounded ball pad
+           upper phalanx (below)  : 0.80 r
+           first knuckle          : 0.92 r bulge
+           base (near bottom)     : 0.62 r tapered wrist */
+      const r = fw / 2;
+      const tipHalf = r * 0.95;
+      const tipCY = cy;                    // rounded tip center (pivot point)
+      const upperHalf = r * 0.78;
+      const upperCY = cy + fw * 0.28;      // second phalanx
+      const midHalf = r * 1.0;             // knuckle bulge (wide)
+      const knuckleCY = cy + fw * 0.62;    // first knuckle (closer to tip)
+      const baseHalf = r * 0.55;           // tapered wrist
 
-      /* ---------- main finger: tapered capsule, wider at the base ---------- */
-      const baseHalf = r * 1.08;
-      const tipHalf = r * 0.93;
+      // outline: smooth curve from bottom (wrist) up over the tip and back down
       ctx.beginPath();
       ctx.moveTo(cx - baseHalf, bottom);
-      ctx.bezierCurveTo(cx - baseHalf, cy + fw * 1.05, cx - tipHalf * 1.02, cy + fw * 0.72, cx - tipHalf, cy + fw * 0.44);
-      ctx.arc(cx, cy + fw * 0.44, tipHalf, Math.PI, 0, true);
-      ctx.bezierCurveTo(cx + tipHalf * 1.02, cy + fw * 0.72, cx + baseHalf, cy + fw * 1.05, cx + baseHalf, bottom);
+      // base -> mid knuckle (bulge out)
+      ctx.bezierCurveTo(
+        cx - baseHalf * 1.1, bottom - fw * 0.2,
+        cx - midHalf * 1.05, knuckleCY + fw * 0.18,
+        cx - midHalf, knuckleCY
+      );
+      // mid knuckle -> upper phalanx (taper in)
+      ctx.bezierCurveTo(
+        cx - midHalf * 1.02, knuckleCY - fw * 0.22,
+        cx - upperHalf * 1.05, upperCY + fw * 0.18,
+        cx - upperHalf, upperCY
+      );
+      // upper phalanx -> rounded fingertip (tapering to the ball)
+      ctx.bezierCurveTo(
+        cx - upperHalf * 1.02, upperCY - fw * 0.2,
+        cx - tipHalf * 1.05, tipCY + fw * 0.12,
+        cx - tipHalf, tipCY
+      );
+      // rounded tip cap (top of finger)
+      ctx.arc(cx, tipCY, tipHalf, Math.PI, 0, true);
+      // mirror down the right side
+      ctx.bezierCurveTo(
+        cx + tipHalf * 1.05, tipCY + fw * 0.12,
+        cx + upperHalf * 1.02, upperCY - fw * 0.2,
+        cx + upperHalf, upperCY
+      );
+      ctx.bezierCurveTo(
+        cx + upperHalf * 1.05, upperCY + fw * 0.18,
+        cx + midHalf * 1.02, knuckleCY - fw * 0.22,
+        cx + midHalf, knuckleCY
+      );
+      ctx.bezierCurveTo(
+        cx + midHalf * 1.05, knuckleCY + fw * 0.18,
+        cx + baseHalf * 1.1, bottom - fw * 0.2,
+        cx + baseHalf, bottom
+      );
       ctx.closePath();
 
-      // base skin tone, lit from the upper-left
-      const bodyG = ctx.createLinearGradient(cx - fw * 0.55, cy, cx + fw * 0.55, cy + fw * 0.6);
-      bodyG.addColorStop(0, '#a06a45');
-      bodyG.addColorStop(0.14, '#d9a276');
-      bodyG.addColorStop(0.38, '#f7d4b1');
-      bodyG.addColorStop(0.62, '#f2c39c');
-      bodyG.addColorStop(0.86, '#cf9265');
-      bodyG.addColorStop(1, '#8f5b3a');
+      // skin gradient — lit from upper-left, shaded on the right
+      const bodyG = ctx.createLinearGradient(cx - fw * 0.45, tipCY, cx + fw * 0.5, bottom);
+      bodyG.addColorStop(0, '#f8d7b0');    // lit fingertip
+      bodyG.addColorStop(0.3, '#f0c49a');  // upper phalanx
+      bodyG.addColorStop(0.65, '#e0a876');// knuckle
+      bodyG.addColorStop(1, '#b07a4a');   // shadowed base
       ctx.fillStyle = bodyG;
       ctx.fill();
 
-      // subsurface warmth near the silhouette edges
+      // soft left-side highlight
       ctx.save();
       ctx.globalCompositeOperation = 'source-atop';
-      const rimL = ctx.createLinearGradient(cx - r, 0, cx - r * 0.35, 0);
-      rimL.addColorStop(0, 'rgba(214,116,92,0.5)');
-      rimL.addColorStop(1, 'rgba(214,116,92,0)');
-      ctx.fillStyle = rimL;
-      ctx.fillRect(cx - r, cy - fw * 0.1, r, bottom - cy + fw * 0.2);
-      const rimR = ctx.createLinearGradient(cx + r, 0, cx + r * 0.4, 0);
-      rimR.addColorStop(0, 'rgba(120,62,38,0.55)');
-      rimR.addColorStop(1, 'rgba(120,62,38,0)');
-      ctx.fillStyle = rimR;
-      ctx.fillRect(cx, cy - fw * 0.1, r, bottom - cy + fw * 0.2);
+      const hl = ctx.createLinearGradient(cx - fw * 0.5, tipCY, cx - fw * 0.1, tipCY);
+      hl.addColorStop(0, 'rgba(255,250,240,0.5)');
+      hl.addColorStop(1, 'rgba(255,250,240,0)');
+      ctx.fillStyle = hl;
+      ctx.fillRect(cx - fw * 0.55, tipCY - fw * 0.2, fw * 0.45, bottom - tipCY + fw * 0.4);
+      // right-side shadow
+      const sh = ctx.createLinearGradient(cx + fw * 0.15, tipCY, cx + fw * 0.55, tipCY);
+      sh.addColorStop(0, 'rgba(80,40,20,0)');
+      sh.addColorStop(1, 'rgba(80,40,20,0.28)');
+      ctx.fillStyle = sh;
+      ctx.fillRect(cx + fw * 0.1, tipCY - fw * 0.2, fw * 0.5, bottom - tipCY + fw * 0.4);
       ctx.restore();
 
       // contour
-      ctx.strokeStyle = 'rgba(104,60,34,0.42)';
-      ctx.lineWidth = Math.max(1.4, fw * 0.022);
+      ctx.strokeStyle = 'rgba(120,72,40,0.4)';
+      ctx.lineWidth = Math.max(1.4, fw * 0.02);
       ctx.stroke();
 
-      /* ---------- soft highlight down the lit side ---------- */
-      const hl = ctx.createLinearGradient(cx - fw * 0.42, 0, cx - fw * 0.02, 0);
-      hl.addColorStop(0, 'rgba(255,255,255,0)');
-      hl.addColorStop(0.45, 'rgba(255,250,242,0.5)');
-      hl.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = hl;
-      roundRectPath(ctx, cx - fw * 0.42, cy + fw * 0.16, fw * 0.3, bottom - cy, fw * 0.14);
-      ctx.fill();
-
-      /* ---------- knuckle creases ---------- */
-      ctx.strokeStyle = 'rgba(146,90,56,0.34)';
-      ctx.lineWidth = Math.max(1.4, fw * 0.028);
+      /* ---------- knuckle crease lines ---------- */
+      ctx.strokeStyle = 'rgba(140,90,55,0.32)';
+      ctx.lineWidth = Math.max(1, fw * 0.018);
       ctx.lineCap = 'round';
-      for (const [k, a] of [[1.12, 1], [1.52, 0.62], [1.9, 0.36]] as [number, number][]) {
-        const yy = cy + fw * k;
-        if (yy < layoutH - 8) {
-          ctx.globalAlpha = a;
-          ctx.beginPath();
-          ctx.moveTo(cx - fw * 0.34, yy);
-          ctx.quadraticCurveTo(cx, yy + fw * 0.15, cx + fw * 0.34, yy);
-          ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
+      // first knuckle crease (curved)
+      ctx.beginPath();
+      ctx.moveTo(cx - midHalf * 0.7, knuckleCY - fw * 0.04);
+      ctx.quadraticCurveTo(cx, knuckleCY - fw * 0.12, cx + midHalf * 0.7, knuckleCY - fw * 0.04);
+      ctx.stroke();
+      // second phalanx crease
+      ctx.beginPath();
+      ctx.moveTo(cx - upperHalf * 0.65, upperCY - fw * 0.03);
+      ctx.quadraticCurveTo(cx, upperCY - fw * 0.1, cx + upperHalf * 0.65, upperCY - fw * 0.03);
+      ctx.stroke();
 
-      /* ---------- nail ---------- */
-      const nx = cx;
-      const ny = cy + fw * 0.42;
-      const nw = fw * 0.52;
-      const nh = fw * 0.44;
-      // nail bed
+      /* ---------- nail: on the fingertip pad, oriented along the finger ---------- */
+      const nw = tipHalf * 1.05;        // nail width
+      const nh = tipHalf * 0.85;        // nail length (along finger)
+      const ny = tipCY - tipHalf * 0.15;
       ctx.save();
       ctx.beginPath();
-      ctx.ellipse(nx, ny, nw * 0.5, nh * 0.5, 0, 0, TAU);
+      ctx.ellipse(cx, ny, nw * 0.5, nh * 0.5, 0, 0, TAU);
       ctx.clip();
-      const ng = ctx.createLinearGradient(nx - nw * 0.5, ny - nh * 0.5, nx + nw * 0.4, ny + nh * 0.5);
-      ng.addColorStop(0, '#fff2e8');
-      ng.addColorStop(0.5, '#ffd9c4');
-      ng.addColorStop(1, '#e6a98a');
+      const ng = ctx.createLinearGradient(cx - nw * 0.5, ny - nh * 0.5, cx + nw * 0.4, ny + nh * 0.5);
+      ng.addColorStop(0, '#fff8ef');
+      ng.addColorStop(0.55, '#ffdcc8');
+      ng.addColorStop(1, '#e8b095');
       ctx.fillStyle = ng;
-      ctx.fillRect(nx - nw, ny - nh, nw * 2, nh * 2);
-      // lunula (half-moon)
-      ctx.fillStyle = 'rgba(255,246,240,0.85)';
-      ctx.beginPath();
-      ctx.ellipse(nx, ny + nh * 0.42, nw * 0.3, nh * 0.3, 0, 0, TAU);
-      ctx.fill();
-      // specular streak
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath();
-      ctx.ellipse(nx - nw * 0.16, ny - nh * 0.2, nw * 0.1, nh * 0.26, 0.35, 0, TAU);
-      ctx.fill();
+      ctx.fillRect(cx - nw, ny - nh, nw * 2, nh * 2);
       ctx.restore();
-      // cuticle + outer line
-      ctx.strokeStyle = 'rgba(176,110,80,0.55)';
-      ctx.lineWidth = Math.max(1, fw * 0.018);
+      ctx.strokeStyle = 'rgba(180,120,85,0.45)';
+      ctx.lineWidth = Math.max(1, fw * 0.015);
       ctx.beginPath();
-      ctx.ellipse(nx, ny, nw * 0.5, nh * 0.5, 0, 0, TAU);
-      ctx.stroke();
-      // free edge (whiter tip of the nail)
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = Math.max(1.2, fw * 0.026);
-      ctx.beginPath();
-      ctx.ellipse(nx, ny - nh * 0.03, nw * 0.44, nh * 0.42, 0, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.ellipse(cx, ny, nw * 0.5, nh * 0.5, 0, 0, TAU);
       ctx.stroke();
 
       /* ---------- contact glow at the fingertip when spinning ---------- */
       const k = active ? 0.5 + 0.25 * Math.sin(t * 12) : 0.26 + 0.09 * Math.sin(t * 2.4);
-      const cg = ctx.createRadialGradient(cx, cy + fw * 0.08, 0, cx, cy + fw * 0.08, fw * 0.95);
+      const cg = ctx.createRadialGradient(cx, tipCY, 0, cx, tipCY, fw * 0.9);
       cg.addColorStop(0, hexToRgba(ACCENT, k));
       cg.addColorStop(1, hexToRgba(ACCENT, 0));
       ctx.fillStyle = cg;
       ctx.beginPath();
-      ctx.arc(cx, cy + fw * 0.08, fw * 0.95, 0, TAU);
+      ctx.arc(cx, tipCY, fw * 0.9, 0, TAU);
       ctx.fill();
     }
 
