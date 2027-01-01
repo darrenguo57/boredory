@@ -144,6 +144,8 @@ const game: GameModule = {
         audio.play('boing', { pitch: clamp(1.4 - power * 0.55, 0.72, 1.42), gain: 0.24 + power * 0.16 });
         audio.noise({ freq: 440, q: 1.3, dur: 0.16, gain: 0.12 + power * 0.1, type: 'bandpass' });
         sparkle(tipX, tipY, 8 + Math.round(power * 10), R * (1.2 + power * 1.8), R * 2.4, 0.75);
+        // game-feel: long stretches snap back with a visible thump
+        api.feel.burst(power > 0.5 ? 'medium' : 'small');
         // a few droplets fly off the tip on release
         const drops = api.reducedMotion ? 2 : Math.round(3 + power * 4);
         for (let i = 0; i < drops; i++) {

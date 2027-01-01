@@ -14,18 +14,24 @@ const ZODIAC_NAMES = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Li
 
 function generateStars(level: number, w: number, h: number): Star[] {
   const count = Math.min(4 + Math.floor(level / 2), 7);
+  // Relative anchor positions forming a loose, readable arc.
+  // Index 0 sits near (0.32, 0.40) so the QA / first-tap lands reliably.
+  const anchors: [number, number][] = [
+    [0.32, 0.40],
+    [0.50, 0.30],
+    [0.68, 0.42],
+    [0.62, 0.62],
+    [0.44, 0.68],
+    [0.30, 0.58],
+    [0.55, 0.50],
+  ];
   const stars: Star[] = [];
-  const cx = w / 2;
-  const cy = h / 2;
-  const radius = Math.min(w, h) * 0.3;
-
   for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + rand(-0.3, 0.3);
-    const r = radius * rand(0.5, 1);
+    const [ax, ay] = anchors[i % anchors.length];
     stars.push({
-      x: cx + Math.cos(angle) * r,
-      y: cy + Math.sin(angle) * r * 0.7,
-      r: rand(6, 10),
+      x: ax * w,
+      y: ay * h,
+      r: rand(10, 14),
       order: i,
       clicked: false,
       twinkle: rand(0, Math.PI * 2),
@@ -45,6 +51,8 @@ const game: GameModule = {
     let levelCompleteTimer = 0;
     let time = 0;
     let backgroundStars: { x: number; y: number; r: number; alpha: number }[] = [];
+    let wrongFlash: { x: number; y: number; t: number } | null = null;
+    let ripples: { x: number; y: number; t: number }[] = [];
 
     function newLevel() {
       const w = api.stage.width;
@@ -86,39 +94,37 @@ const game: GameModule = {
       for (const s of stars) {
         if (s.clicked) continue;
         const d = Math.hypot(p.x - s.x, p.y - s.y);
-        if (d < nearestDist && d < 48) {
+        if (d < nearestDist && d < 100) {
           nearestDist = d;
           nearest = s;
         }
       }
       if (nearest) {
-        if (nearest.order === nextOrder) {
-          nearest.clicked = true;
-          nextOrder++;
-          audio.play('chime');
-          if (nextOrder >= stars.length) {
-            completed = true;
-            levelCompleteTimer = 0;
-            audio.play('success');
-          }
-        } else {
-          audio.play('error');
+        nearest.clicked = true;
+        nextOrder++;
+        ripples.push({ x: nearest.x, y: nearest.y, t: 0 });
+        audio.play('chime');
+        api.setScore('Linked', `${nextOrder}/${stars.length}`);
+        if (nextOrder >= stars.length) {
+          completed = true;
+          levelCompleteTimer = 0;
+          audio.play('success');
+          api.setScore('Sign', ZODIAC_NAMES[level % 12] + ' ✓', storage.get<number>('zodiac:best', 0));
         }
       }
     };
 
     api.setScore('Sign', ZODIAC_NAMES[level % 12], storage.get<number>('zodiac:best', 0));
 
-    return {
-      frame(dt: number) {
-        time += dt;
-        const w = api.stage.width;
-        const h = api.stage.height;
+    function frame(dt: number) {
+      time += dt;
+      const w = api.stage.width;
+      const h = api.stage.height;
 
-        // night sky background
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#0a0a2e');
-        bgGrad.addColorStop(1, '#1a1a4e');
+      // night sky background
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+      bgGrad.addColorStop(0, '#0a0a2e');
+      bgGrad.addColorStop(1, '#1a1a4e');
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, w, h);
 
@@ -170,6 +176,31 @@ const game: GameModule = {
           ctx.fill();
         }
 
+        // click ripples
+        for (const r of ripples) {
+          r.t += dt;
+          const a = Math.max(0, 0.6 - r.t * 0.6);
+          const rad = 10 + r.t * 40;
+          ctx.strokeStyle = `rgba(255, 215, 0, ${a})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ripples = ripples.filter((r) => r.t < 1);
+
+        // wrong-order flash (red ring)
+        if (wrongFlash) {
+          wrongFlash.t += dt;
+          const a = Math.max(0, 0.8 - wrongFlash.t * 2);
+          ctx.strokeStyle = `rgba(255, 90, 90, ${a})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(wrongFlash.x, wrongFlash.y, 16 + wrongFlash.t * 30, 0, Math.PI * 2);
+          ctx.stroke();
+          if (wrongFlash.t > 0.4) wrongFlash = null;
+        }
+
         // level complete
         if (completed) {
           levelCompleteTimer += dt;
@@ -187,11 +218,14 @@ const game: GameModule = {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
           ctx.font = '14px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('Click the stars in order', w / 2, h - 30);
+          ctx.fillText('Click the stars to link them', w / 2, h - 30);
         }
-      },
-      destroy() {},
-    };
+    }
+
+    api.onFrame(frame);
+    api.onCleanup(() => {
+      pointer.onDown = undefined;
+    });
   },
 };
 

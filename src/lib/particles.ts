@@ -131,4 +131,32 @@ export class Particles {
   clear() {
     this.list.length = 0;
   }
+
+  /** Confetti burst — the default "win" feedback for satisfying games. */
+  confetti(x: number, y: number, count = 24) {
+    this.burst(x, y, {
+      count,
+      colors: ['#ff5d8f', '#ffb347', '#ffe156', '#7bed9f', '#70a1ff', '#c56cf0'],
+      speed: 260,
+      spread: Math.PI * 2,
+      angle: -Math.PI / 2,
+      life: 1.4,
+      size: 5,
+      gravity: 320,
+      drag: 0.985,
+      shape: 'square',
+    });
+  }
+
+  /** Soft dust puff — landings, squishes, quiet touches. */
+  puff(x: number, y: number, count = 8) {
+    this.burst(x, y, {
+      count,
+      colors: ['#ffffff', '#e8e4df', '#d4cfc8'],
+      speed: 60,
+      life: 0.6,
+      size: 7,
+      drag: 0.94,
+    });
+  }
 }

@@ -46,26 +46,29 @@ const game: GameModule = {
       audio.play('crack');
       audio.play('success');
       newFortune();
+      api.setScore('Fortune', fortuneText.slice(0, 18) + '…', luckyNums.join(','));
       // spawn crumbs
       const w = api.stage.width;
       const h = api.stage.height;
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 26; i++) {
         particles.push({
           x: w / 2 + rand(-30, 30),
           y: h / 2 + rand(-20, 20),
-          vx: rand(-2, 2),
-          vy: rand(-3, -1),
+          vx: rand(-3, 3),
+          vy: rand(-4, -1),
           life: 1,
-          hue: 30 + rand(-10, 10),
+          hue: 30 + rand(-15, 15),
         });
       }
     }
 
-    pointer.onUp = () => {
+    const tryCrack = () => {
       if (state === 'idle' || state === 'revealed') {
         crackCookie();
       }
     };
+    pointer.onDown = tryCrack;
+    pointer.onUp = tryCrack;
 
     function drawCookie(cx: number, cy: number, scale: number, split: number) {
       // split: 0 = whole, 1 = fully open
@@ -146,21 +149,20 @@ const game: GameModule = {
 
     api.setScore('Fortune', fortuneText.slice(0, 20) + '...');
 
-    return {
-      frame(dt: number) {
-        time += dt;
-        const w = api.stage.width;
-        const h = api.stage.height;
-        const cx = w / 2;
-        const cy = h / 2;
-        const pal = P();
+    function frame(dt: number) {
+      time += dt;
+      const w = api.stage.width;
+      const h = api.stage.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const pal = P();
 
-        // background (warm golden gradient)
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#2c1810');
-        bgGrad.addColorStop(1, '#4a2c1a');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, w, h);
+      // background (warm golden gradient)
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+      bgGrad.addColorStop(0, '#2c1810');
+      bgGrad.addColorStop(1, '#4a2c1a');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
 
         // ambient glow
         const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.min(w, h) * 0.6);
@@ -172,19 +174,19 @@ const game: GameModule = {
         // update state
         if (state === 'cracking') {
           crackT += dt;
-          if (crackT > 1.2) {
+          if (crackT > 1.0) {
             state = 'revealed';
           }
         }
 
         // draw cookie
-        const split = state === 'idle' ? 0 : easeOutCubic(clamp(crackT / 0.5, 0, 1));
+        const split = state === 'idle' ? 0 : easeOutCubic(clamp(crackT / 0.35, 0, 1));
         const bob = state === 'idle' ? Math.sin(time * 2) * 5 : 0;
         drawCookie(cx, cy + bob, 1, split);
 
         // draw fortune slip
         if (state === 'cracking' || state === 'revealed') {
-          const slipProgress = state === 'revealed' ? 1 : clamp((crackT - 0.4) / 0.6, 0, 1);
+          const slipProgress = state === 'revealed' ? 1 : clamp((crackT - 0.2) / 0.5, 0, 1);
           drawFortuneSlip(cx, cy - 60, slipProgress);
         }
 
@@ -219,9 +221,13 @@ const game: GameModule = {
           ctx.textAlign = 'center';
           ctx.fillText('Click the cookie to crack it open', cx, h - 40);
         }
-      },
-      destroy() {},
-    };
+    }
+
+    api.onFrame(frame);
+    api.onCleanup(() => {
+      pointer.onDown = undefined;
+      pointer.onUp = undefined;
+    });
   },
 };
 

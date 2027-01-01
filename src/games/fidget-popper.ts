@@ -125,6 +125,7 @@ const game: GameModule = {
       finalElapsed = Math.max(0, time - startedAt);
       audio.play('success');
       spawnConfetti();
+      api.feel.burst('large');
       if (!bestTime || finalElapsed < bestTime) {
         bestTime = Math.round(finalElapsed * 10) / 10;
         storage.set('fidget-popper:best', bestTime);

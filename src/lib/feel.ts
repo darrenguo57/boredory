@@ -109,6 +109,15 @@ export class Feel {
     this.haptic(opts.haptic ?? t.haptic);
   }
 
+  /**
+   * One-line juice entry: shake + (optional) hit-stop for a gameplay event.
+   * Games that only need a proportional "something happened" call this with the
+   * event's tier — particles/SFX are added by the caller at the event site.
+   */
+  burst(tier: FeelTier) {
+    this.pulse(tier);
+  }
+
   /** Advance on the *real* clock so shake decays even during a hit-stop. */
   tick(realDt: number) {
     if (this.trauma > 0) {

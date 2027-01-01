@@ -141,7 +141,10 @@ export class Sfx {
 
   /** play a named preset. `pitch` multiplies frequency for variation. */
   play(name: SfxName, opts: { pitch?: number; gain?: number } = {}) {
-    const p = opts.pitch ?? 1;
+    // audio-design §3: automatic ±6% pitch randomization so the same cue
+    // repeated 30x a minute never sounds like a machine gun.
+    const jitter = 0.94 + Math.random() * 0.12;
+    const p = (opts.pitch ?? 1) * jitter;
     const g = opts.gain;
     switch (name) {
       case 'pop':

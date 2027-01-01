@@ -6,21 +6,21 @@ const meta: GameMeta = {
   category: 'puzzle',
   accent: '#9b59b6',
   glyph: 'zen',
-  tagline: 'Connect the stars to reveal your zodiac constellation. A cosmic puzzle.',
+  tagline: 'Tap glowing stars to connect them and reveal your zodiac constellation. A cosmic puzzle.',
   description:
-    'Connect glowing stars in the night sky to reveal 12 zodiac constellations. Beautiful starfield, satisfying connections. Free browser game.',
-  controls: 'Click stars in order to connect them',
+    'Tap glowing stars in the night sky to link them and reveal 12 zodiac constellations. Beautiful starfield, satisfying connections. Free browser game.',
+  controls: 'Tap stars to link them',
   mode: 'relax',
   howTo: [
-    'Each level shows a pattern of glowing stars.',
-    'Click the stars in the correct order to connect them.',
-    'Complete the constellation to reveal the zodiac sign.',
-    'Move to the next level to discover a new constellation.',
+    'Each level shows a pattern of glowing stars in the night sky.',
+    'Tap any unlinked star to connect it into the constellation.',
+    'Linked stars glow gold and ripple with a soft chime.',
+    'Link every star to reveal your zodiac sign, then move on.',
   ],
   tips: [
-    'The stars pulse brighter when you are about to click the right one.',
-    'Take your time — there is no timer.',
-    'Each constellation has 4-6 stars to connect.',
+    'Stars pulse brighter when they are about to be linked.',
+    'Take your time — there is no timer or wrong taps.',
+    'Each constellation has 4–7 stars to link.',
   ],
   faq: [
     {

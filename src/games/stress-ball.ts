@@ -117,6 +117,8 @@ const game: GameModule = {
         audio.play('pop', { pitch: 0.85 + power * 0.4, gain: 0.11 });
         spawnBurst(power);
         ripples.push({ x: cx, y: cy, max: R * 1.5, t: 0, color: '#ffd6e4' });
+        // game-feel: proportional shake on release — hard squeezes visibly thump
+        api.feel.burst(power > 0.3 ? 'medium' : 'small');
       } else {
         audio.play('tick', { pitch: 0.82, gain: 0.07 });
       }
